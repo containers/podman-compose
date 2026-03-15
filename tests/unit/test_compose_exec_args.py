@@ -39,6 +39,23 @@ class TestComposeExecArgs(unittest.TestCase):
         expected = ["--detach", "container_name"]
         self.assertEqual(result, expected)
 
+    def test_no_tty(self) -> None:
+        cnt = get_minimal_container()
+        args = get_minimal_args()
+        args.tty = False
+
+        result = compose_exec_args(cnt, "container_name", args)
+        self.assertEqual(result, ["--interactive", "container_name"])
+
+    def test_detach_ignores_tty(self) -> None:
+        cnt = get_minimal_container()
+        args = get_minimal_args()
+        args.detach = True
+        args.tty = True
+
+        result = compose_exec_args(cnt, "container_name", args)
+        self.assertEqual(result, ["--detach", "container_name"])
+
 
 def get_minimal_container() -> dict:
     return {}
@@ -46,7 +63,7 @@ def get_minimal_container() -> dict:
 
 def get_minimal_args() -> argparse.Namespace:
     return argparse.Namespace(
-        T=None,
+        tty=True,
         cnt_command=None,
         detach=False,
         env=None,

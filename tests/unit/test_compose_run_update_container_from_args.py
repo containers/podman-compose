@@ -91,6 +91,27 @@ class TestComposeRunUpdateContainerFromArgs(unittest.TestCase):
         self.assertTrue(cnt["name"].startswith("test_project_test_service_tmp"))
         self.assertEqual(cnt["tty"], True)
 
+    def test_no_tty_overrides_service_tty(self) -> None:
+        cnt = {"tty": True}
+        compose = get_minimal_compose()
+        args = get_minimal_args()
+        args.tty = False
+
+        compose_run_update_container_from_args(compose, cnt, args)
+
+        self.assertEqual(cnt, {"name": "default_name", "tty": False})
+
+    def test_detach_disables_tty(self) -> None:
+        cnt = {"tty": True}
+        compose = get_minimal_compose()
+        args = get_minimal_args()
+        args.detach = True
+        args.tty = True
+
+        compose_run_update_container_from_args(compose, cnt, args)
+
+        self.assertEqual(cnt, {"name": "default_name", "tty": False})
+
 
 def get_minimal_container() -> dict:
     return {}
@@ -104,7 +125,8 @@ def get_minimal_compose() -> PodmanCompose:
 
 def get_minimal_args() -> argparse.Namespace:
     return argparse.Namespace(
-        T=None,
+        tty=True,
+        detach=False,
         cnt_command=None,
         entrypoint=None,
         env=None,

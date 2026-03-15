@@ -4853,8 +4853,8 @@ async def compose_run(compose: PodmanCompose, args: argparse.Namespace) -> None:
     podman_args = await container_to_args(compose, cnt, args.detach, args.no_deps)
     if not args.detach:
         podman_args.insert(1, "-i")
-        if args.rm:
-            podman_args.insert(1, "--rm")
+    if args.rm:
+        podman_args.insert(1, "--rm")
     p = await compose.podman.run([], "run", podman_args, pass_stdin=True)
     sys.exit(p)
 
@@ -4891,7 +4891,7 @@ def compose_run_update_container_from_args(
         volumes = clone(cnt.get("volumes", []))
         volumes.extend(args.volume)
         cnt["volumes"] = volumes
-    cnt["tty"] = not args.T
+    cnt["tty"] = args.tty and not getattr(args, "detach", False)
     if args.cnt_command is not None and len(args.cnt_command) > 0:
         cnt["command"] = args.cnt_command
     # can't restart and --rm
@@ -4957,7 +4957,7 @@ def compose_exec_args(cnt: dict, container_name: str, args: argparse.Namespace) 
         podman_args += ["--user", args.user]
     if args.workdir:
         podman_args += ["--workdir", args.workdir]
-    if not args.detach and not args.T:
+    if not args.detach and args.tty:
         podman_args += ["--tty"]
     env = dict(cnt.get("environment", {}))
     if args.env:
@@ -5460,6 +5460,20 @@ def compose_rm_parse(parser: argparse.ArgumentParser) -> None:
     )
 
 
+def _add_tty_args(parser: argparse.ArgumentParser) -> None:
+    """Add mutually exclusive TTY allocation flags with terminal auto-detection."""
+    tty_parser = parser.add_mutually_exclusive_group(required=False)
+    tty_parser.add_argument(
+        "-T",
+        "--no-tty",
+        dest="tty",
+        action="store_false",
+        help="Disable pseudo-TTY allocation (default: auto-detected)",
+    )
+    tty_parser.add_argument("-t", "--tty", dest="tty", action="store_true", help=argparse.SUPPRESS)
+    parser.set_defaults(tty=sys.stdin.isatty() and sys.stdout.isatty())
+
+
 @cmd_parse(podman_compose, "run")
 def compose_run_parse(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
@@ -5499,7 +5513,7 @@ def compose_run_parse(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "--rm",
         action="store_true",
-        help="Remove container after run. Ignored in detached mode.",
+        help="Automatically remove the container when it exits",
     )
     parser.add_argument(
         "-p",
@@ -5518,11 +5532,7 @@ def compose_run_parse(parser: argparse.ArgumentParser) -> None:
         action="append",
         help="Bind mount a volume (can be used multiple times)",
     )
-    parser.add_argument(
-        "-T",
-        action="store_true",
-        help="Disable pseudo-tty allocation. By default `podman-compose run` allocates a TTY.",
-    )
+    _add_tty_args(parser)
     parser.add_argument(
         "-w",
         "--workdir",
@@ -5556,11 +5566,7 @@ def compose_exec_parse(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "-u", "--user", type=str, default=None, help="Run as specified username or uid"
     )
-    parser.add_argument(
-        "-T",
-        action="store_true",
-        help="Disable pseudo-tty allocation. By default `podman-compose run` allocates a TTY.",
-    )
+    _add_tty_args(parser)
     parser.add_argument(
         "--index",
         type=int,

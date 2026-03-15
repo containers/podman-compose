@@ -1451,3 +1451,39 @@ class TestContainerToArgs(unittest.IsolatedAsyncioTestCase):
                 "busybox",
             ],
         )
+
+    async def test_stdin_open_without_tty(self) -> None:
+        c = create_compose_mock()
+        cnt = get_minimal_container()
+        cnt["stdin_open"] = True
+
+        args = await container_to_args(c, cnt)
+        self.assertEqual(
+            args,
+            [
+                "--name=project_name_service_name1",
+                "-d",
+                "--network=bridge:alias=service_name",
+                "-i",
+                "busybox",
+            ],
+        )
+
+    async def test_stdin_open_with_tty(self) -> None:
+        c = create_compose_mock()
+        cnt = get_minimal_container()
+        cnt["stdin_open"] = True
+        cnt["tty"] = True
+
+        args = await container_to_args(c, cnt)
+        self.assertEqual(
+            args,
+            [
+                "--name=project_name_service_name1",
+                "-d",
+                "--network=bridge:alias=service_name",
+                "-i",
+                "--tty",
+                "busybox",
+            ],
+        )
