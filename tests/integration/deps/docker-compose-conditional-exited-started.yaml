@@ -1,0 +1,18 @@
+version: "3.7"
+services:
+  exits:
+    image: nopush/podman-compose-test
+    command: ["sh", "-c", "exit 3"]
+  setup:
+    image: nopush/podman-compose-test
+    command: ["sh", "-c", "exit 0"]
+  should_start:
+    image: nopush/podman-compose-test
+    command: ["sh", "-c", "sleep 3600"]
+    depends_on:
+      exits:
+        condition: service_started
+      # `up -d` starts a container whose dependencies are all `service_started` through podman's
+      # `--requires`, without checking them; this one makes it check `exits` too
+      setup:
+        condition: service_completed_successfully
