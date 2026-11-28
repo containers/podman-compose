@@ -1,0 +1,1 @@
+Fixed high CPU usage of attached ``up`` caused by polling the state of a not yet started dependency every 50 ms.
