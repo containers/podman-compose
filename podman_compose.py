@@ -3678,8 +3678,9 @@ while in your project type `podman-compose systemd -a register`
 async def compose_pull(compose: PodmanCompose, args: argparse.Namespace) -> int | None:
     img_containers = [cnt for cnt in compose.containers if "image" in cnt]
     if args.services:
-        services = set(args.services)
-        img_containers = [cnt for cnt in img_containers if cnt["_service"] in services]
+        deps_args = argparse.Namespace(services=args.services, no_deps=not args.include_deps)
+        excluded = get_excluded(compose, deps_args)
+        img_containers = [cnt for cnt in img_containers if cnt["_service"] not in excluded]
     if not args.force_local:
         img_containers = [cnt for cnt in img_containers if not is_local(cnt)]
     pull_targets = {(cnt["image"], cnt.get("platform")) for cnt in img_containers}
@@ -5688,6 +5689,12 @@ def compose_pull_parse(parser: argparse.ArgumentParser) -> None:
         action="store_true",
         default=False,
         help="Also pull unprefixed images for services which have a build section",
+    )
+    parser.add_argument(
+        "--include-deps",
+        action="store_true",
+        default=False,
+        help="Also pull services declared as dependencies",
     )
     parser.add_argument("services", metavar="services", nargs="*", help="services to pull")
 

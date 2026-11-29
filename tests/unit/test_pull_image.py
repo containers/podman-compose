@@ -6,6 +6,7 @@ from parameterized import parameterized
 
 from podman_compose import PullImageSettings
 from podman_compose import compose_pull
+from podman_compose import flat_deps
 from podman_compose import pull_image
 from podman_compose import pull_images
 from podman_compose import settings_to_pull_args
@@ -243,3 +244,61 @@ class TestComposePull(IsolatedAsyncioTestCase):
             ],
             any_order=True,
         )
+
+
+class TestComposePullIncludeDeps(IsolatedAsyncioTestCase):
+    def _compose_mock(self) -> mock.Mock:
+        # web depends on api, api depends on db; "other" is unrelated
+        compose = mock.Mock()
+        compose.containers = [
+            {"_service": "web", "image": "ghcr.io/web:latest"},
+            {"_service": "api", "image": "ghcr.io/api:latest"},
+            {"_service": "db", "image": "ghcr.io/db:latest"},
+            {"_service": "other", "image": "ghcr.io/other:latest"},
+        ]
+        compose.services = {
+            "web": {"depends_on": {"api": {"condition": "service_started"}}},
+            "api": {"depends_on": {"db": {"condition": "service_started"}}},
+            "db": {},
+            "other": {},
+        }
+        flat_deps(compose.services)
+        compose.podman.run = mock.AsyncMock(return_value=0)
+        return compose
+
+    def _pulled_images(self, compose: mock.Mock) -> set[str]:
+        return {c.args[2][-1] for c in compose.podman.run.call_args_list}
+
+    async def test_without_include_deps_pulls_only_given_service(self) -> None:
+        compose = self._compose_mock()
+
+        await compose_pull(
+            compose, Namespace(services=["web"], force_local=False, include_deps=False)
+        )
+
+        assert self._pulled_images(compose) == {"ghcr.io/web:latest"}
+
+    async def test_include_deps_pulls_dependencies(self) -> None:
+        compose = self._compose_mock()
+
+        await compose_pull(
+            compose, Namespace(services=["web"], force_local=False, include_deps=True)
+        )
+
+        assert self._pulled_images(compose) == {
+            "ghcr.io/web:latest",
+            "ghcr.io/api:latest",
+            "ghcr.io/db:latest",
+        }
+
+    async def test_include_deps_without_services_pulls_all(self) -> None:
+        compose = self._compose_mock()
+
+        await compose_pull(compose, Namespace(services=[], force_local=False, include_deps=True))
+
+        assert self._pulled_images(compose) == {
+            "ghcr.io/web:latest",
+            "ghcr.io/api:latest",
+            "ghcr.io/db:latest",
+            "ghcr.io/other:latest",
+        }
