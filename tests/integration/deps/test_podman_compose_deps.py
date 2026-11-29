@@ -468,3 +468,51 @@ class TestComposeConditionalDepsHealthy(unittest.TestCase, PodmanAwareRunSubproc
                 "-t",
                 "0",
             ])
+
+    @unittest.skipIf(
+        get_podman_version() < version.parse("4.6.0"),
+        "podman wait --condition=healthy not supported below 4.6.0.",
+    )
+    def test_up_attached_waits_for_healthy_chain(self) -> None:
+        """Dependents in a chain neither start before their dependency is healthy nor hang"""
+        suffix = "-conditional-healthy-chain"
+        try:
+            with EnsureHealthcheckRun(runner=self, test_case=self, container_name="deps_first_1"):
+                with EnsureHealthcheckRun(
+                    runner=self, test_case=self, container_name="deps_middle_1"
+                ):
+                    output, _ = self.run_subprocess_assert_returncode(
+                        [
+                            podman_compose_path(),
+                            "-f",
+                            compose_yaml_path(suffix),
+                            "up",
+                            "--abort-on-container-exit",
+                        ],
+                        timeout=60,
+                    )
+            # podman warnings are printed with the same "[service] |" prefix, so skip them
+            container_output = [
+                line.split(b"|\x1b[0m ", 1)[1]
+                for line in output.splitlines()
+                if line.endswith((b"-started", b"-ready"))
+            ]
+            self.assertEqual(
+                container_output,
+                [
+                    b"first-started",
+                    b"first-ready",
+                    b"middle-started",
+                    b"middle-ready",
+                    b"last-started",
+                ],
+            )
+        finally:
+            self.run_subprocess_assert_returncode([
+                podman_compose_path(),
+                "-f",
+                compose_yaml_path(suffix),
+                "down",
+                "-t",
+                "0",
+            ])

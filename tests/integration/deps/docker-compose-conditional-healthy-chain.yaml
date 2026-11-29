@@ -1,0 +1,40 @@
+services:
+  first:
+    image: nopush/podman-compose-test
+    command:
+      - "dumb-init"
+      - "/bin/busybox"
+      - "sh"
+      - "-c"
+      - "echo first-started; sleep 4; touch /tmp/ready; echo first-ready; sleep 3600"
+    tmpfs:
+      - /tmp
+    healthcheck:
+      test: ["CMD", "test", "-f", "/tmp/ready"]
+      interval: 2s
+      timeout: 2s
+      retries: 10
+  middle:
+    image: nopush/podman-compose-test
+    command:
+      - "dumb-init"
+      - "/bin/busybox"
+      - "sh"
+      - "-c"
+      - "echo middle-started; sleep 2; touch /tmp/ready; echo middle-ready; sleep 3600"
+    tmpfs:
+      - /tmp
+    healthcheck:
+      test: ["CMD", "test", "-f", "/tmp/ready"]
+      interval: 2s
+      timeout: 2s
+      retries: 10
+    depends_on:
+      first:
+        condition: service_healthy
+  last:
+    image: nopush/podman-compose-test
+    command: ["dumb-init", "/bin/busybox", "echo", "last-started"]
+    depends_on:
+      middle:
+        condition: service_healthy

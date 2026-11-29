@@ -2571,6 +2571,7 @@ class PodmanCompose:
         self.declared_secrets: dict[str, Any] | None = None
         self.container_names_by_service: dict[str, list[str]]
         self.container_by_name: dict[str, Any]
+        self.container_start_events: dict[str, asyncio.Event] = {}
         self.services: dict[str, Any]
         self.all_services: set[Any] = set()
         self.prefer_volume_over_mount = True
@@ -3984,7 +3985,17 @@ async def _wait_until_not_created(compose: PodmanCompose, container_names: list[
     This prevents podman wait from racing against container startup: for a container that was
     created but not started yet, some conditions are reported as fulfilled right away.
     """
+    # A dependency can stay created for long while it waits for its own dependencies, and
+    # each `podman inspect` call is CPU-expensive, so do not poll before its start was issued
+    # and back off the polling.
+    for container_name in container_names:
+        start_event = compose.container_start_events.get(container_name)
+        if start_event is not None and not start_event.is_set():
+            log.debug("Waiting for dependency container %s to be started", container_name)
+            await start_event.wait()
+
     last_log_time = 0.0
+    poll_interval = 0.05
     while True:
         try:
             statuses_raw = await compose.podman.output(
@@ -4006,7 +4017,8 @@ async def _wait_until_not_created(compose: PodmanCompose, container_names: list[
                 ', '.join(container_names),
             )
             last_log_time = now
-        await asyncio.sleep(0.05)
+        await asyncio.sleep(poll_interval)
+        poll_interval = min(poll_interval * 2, 1.0)
 
 
 async def _validate_completed_successfully(
@@ -4116,10 +4128,16 @@ async def run_container(
 ) -> int | None:
     """runs a container after waiting for its dependencies to be fulfilled"""
 
-    # wait for the dependencies to be fulfilled
-    if "start" in command:
-        log.debug("Checking dependencies prior to container %s start", name)
-        await check_dep_conditions(compose, deps)
+    start_event = compose.container_start_events.get(name)
+    try:
+        # wait for the dependencies to be fulfilled
+        if "start" in command:
+            log.debug("Checking dependencies prior to container %s start", name)
+            await check_dep_conditions(compose, deps)
+    finally:
+        # also on failure, so that dependents fall back to polling the container state
+        if start_event is not None:
+            start_event.set()
 
     # start the container
     log.debug("Starting task for container %s", name)
@@ -4591,6 +4609,13 @@ async def compose_up(compose: PodmanCompose, args: argparse.Namespace) -> int | 
     if sys.platform != 'win32':
         loop = asyncio.get_event_loop()
         loop.add_signal_handler(signal.SIGINT, lambda: asyncio.create_task(handle_sigint()))
+
+    # must be registered before any task runs, as tasks look up their dependencies' events
+    compose.container_start_events = {
+        cnt["name"]: asyncio.Event()
+        for cnt in compose.containers
+        if cnt["_service"] not in excluded
+    }
 
     for i, cnt in enumerate(compose.containers):
         # Add colored service prefix to output
