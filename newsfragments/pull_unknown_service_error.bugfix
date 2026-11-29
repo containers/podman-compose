@@ -1,0 +1,1 @@
+Make ``podman-compose pull`` fail with ``no such service`` when a given service name does not exist.

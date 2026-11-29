@@ -206,6 +206,7 @@ class TestComposePull(IsolatedAsyncioTestCase):
     def _compose_mock(self, containers: list[dict]) -> mock.Mock:
         compose = mock.Mock()
         compose.containers = containers
+        compose.services = {cnt["_service"]: cnt for cnt in containers if "_service" in cnt}
         compose.podman.run = mock.AsyncMock(return_value=0)
         return compose
 
@@ -243,3 +244,36 @@ class TestComposePull(IsolatedAsyncioTestCase):
             ],
             any_order=True,
         )
+
+    async def test_unknown_service_fails_without_pulling(self) -> None:
+        compose = self._compose_mock([
+            {"_service": "web", "image": "ghcr.io/a:latest"},
+        ])
+
+        result = await compose_pull(compose, Namespace(services=["typo_web"], force_local=False))
+
+        assert result == 1
+        compose.podman.run.assert_not_called()
+
+    async def test_unknown_service_among_known_fails_without_pulling(self) -> None:
+        compose = self._compose_mock([
+            {"_service": "web", "image": "ghcr.io/a:latest"},
+        ])
+
+        result = await compose_pull(
+            compose, Namespace(services=["web", "typo_web"], force_local=False)
+        )
+
+        assert result == 1
+        compose.podman.run.assert_not_called()
+
+    async def test_known_service_is_pulled(self) -> None:
+        compose = self._compose_mock([
+            {"_service": "web", "image": "ghcr.io/a:latest"},
+            {"_service": "db", "image": "ghcr.io/b:latest"},
+        ])
+
+        result = await compose_pull(compose, Namespace(services=["web"], force_local=False))
+
+        assert result == 0
+        compose.podman.run.assert_called_once_with([], "pull", ["ghcr.io/a:latest"])
