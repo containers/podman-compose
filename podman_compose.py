@@ -3679,6 +3679,10 @@ async def compose_pull(compose: PodmanCompose, args: argparse.Namespace) -> int 
     img_containers = [cnt for cnt in compose.containers if "image" in cnt]
     if args.services:
         services = set(args.services)
+        unknown_services = services - set(compose.services)
+        if unknown_services:
+            log.error("no such service: %s", sorted(unknown_services)[0])
+            return 1
         img_containers = [cnt for cnt in img_containers if cnt["_service"] in services]
     if not args.force_local:
         img_containers = [cnt for cnt in img_containers if not is_local(cnt)]
