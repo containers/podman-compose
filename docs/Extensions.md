@@ -165,6 +165,46 @@ In addition, podman-compose supports the following podman-specific values for mo
 
 - `glob`
 
+## Idmapped mounts
+
+podman-compose passes podman's `idmap` volume option to `bind`, `glob` and `volume` mounts.
+In the short syntax, add `idmap` or `idmap=<mapping>` to the mount options:
+
+```yml
+services:
+  app:
+    image: busybox
+    volumes:
+      - ./data:/data:idmap
+      - ./other:/other:ro,idmap=uids=0-1-10;gids=0-100-10
+```
+
+In the long syntax, use the `x-podman.idmap` key. Set it to `true` for `idmap`, or to a mapping
+string for `idmap=<mapping>`:
+
+```yml
+services:
+  app:
+    image: busybox
+    volumes:
+      - type: bind
+        source: ./data
+        target: /data
+        x-podman.idmap: "uids=0-1-10;gids=0-100-10"
+      - type: volume
+        source: app_data
+        target: /app_data
+        x-podman.idmap: true
+volumes:
+  app_data:
+```
+
+Podman supports idmapped mounts only in rootful mode, because the Linux kernel does not allow
+unprivileged users to create them. Rootless podman ignores plain `idmap` and fails to start
+a container when a mapping is given.
+
+For explanations of the mapping format, please refer to the [podman-run --volume documentation](https://docs.podman.io/en/latest/markdown/podman-run.1.html#volume-v-source-volume-host-dir-container-dir-options).
+
 ## Docker Compose Compatibility
 
 podman-compose aims to be compatible with docker-compose, but there are some differences in

@@ -160,6 +160,15 @@ def strverscmp_lt(a: str, b: str) -> bool:
     return a_ls < b_ls
 
 
+def check_idmap_mapping(mapping: str) -> None:
+    if (
+        "," in mapping
+        or ":" in mapping
+        or not all(part.startswith(("uids=", "gids=")) for part in mapping.split(";"))
+    ):
+        raise ValueError(f"invalid idmap mapping {mapping!r}, expected uids=...;gids=...")
+
+
 def parse_short_mount(mount_str: str, basedir: str) -> dict[str, Any]:
     mount_a = mount_str.split(":")
     mount_opt_dict: dict[str, Any] = {}
@@ -204,6 +213,15 @@ def parse_short_mount(mount_str: str, basedir: str) -> dict[str, Any]:
             mount_opt_dict["consistency"] = opt
         elif propagation_re.match(opt):
             propagation_opts.append(opt)
+        elif opt == "idmap" or opt.startswith("idmap="):
+            if "x-podman.idmap" in mount_opt_dict:
+                raise ValueError(f"idmap mount option can only be set once in {mount_str}")
+            if opt == "idmap":
+                mount_opt_dict["x-podman.idmap"] = True
+            else:
+                mapping = opt[len("idmap=") :]
+                check_idmap_mapping(mapping)
+                mount_opt_dict["x-podman.idmap"] = mapping
         else:
             # TODO: ignore
             raise ValueError("unknown mount option " + opt)
@@ -726,6 +744,21 @@ async def assert_volume(compose: PodmanCompose, mount_dict: dict[str, Any]) -> N
         await compose.podman.output([], "volume", ["inspect", vol_name])
 
 
+def get_idmap_mount_option(mount_desc: dict[str, Any]) -> str | None:
+    idmap = mount_desc.get("x-podman.idmap")
+    enabled = try_parse_bool(idmap)
+    if idmap is None or enabled is False:
+        return None
+    if mount_desc.get("type") not in ("bind", "glob", "volume"):
+        raise ValueError("x-podman.idmap is supported only for bind, glob and volume mounts")
+    if enabled:
+        return "idmap"
+    if not isinstance(idmap, str):
+        raise ValueError(f"x-podman.idmap must be a boolean or a string, got {idmap!r}")
+    check_idmap_mapping(idmap)
+    return f"idmap={idmap}"
+
+
 def mount_desc_to_mount_args(mount_desc: dict[str, Any]) -> str:
     mount_type: str | None = mount_desc.get("type")
     assert mount_type is not None
@@ -753,6 +786,9 @@ def mount_desc_to_mount_args(mount_desc: dict[str, Any]) -> str:
         selinux = bind_opts.get("selinux")
         if selinux is not None:
             opts.append(selinux)
+    idmap = get_idmap_mount_option(mount_desc)
+    if idmap is not None:
+        opts.append(idmap)
 
     # According to compose specifications https://docs.docker.com/reference/compose-file/services/#volumes
     # subpath can be used in image and volume mount type
@@ -835,6 +871,9 @@ def mount_desc_to_volume_args(mount_desc: dict[str, Any], srv_name: str) -> str:
         selinux = bind_opts.get("selinux")
         if selinux is not None:
             opts.append(selinux)
+    idmap = get_idmap_mount_option(mount_desc)
+    if idmap is not None:
+        opts.append(idmap)
 
     args = f"{source}:{target}"
     if opts:
@@ -866,6 +905,7 @@ async def get_mount_args(
     await assert_volume(compose, volume)
     if compose.prefer_volume_over_mount and mount_type not in mount_over_volume_needed:
         if mount_type == "tmpfs":
+            get_idmap_mount_option(volume)  # rejects x-podman.idmap, --tmpfs can't take it
             # TODO: --tmpfs /tmp:rw,size=787448k,mode=1777
             args = volume["target"]
             tmpfs_opts = volume.get("tmpfs", {})
