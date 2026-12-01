@@ -2896,6 +2896,9 @@ class PodmanCompose:
             p.strip() for p in self.environ.get("COMPOSE_PROFILES", "").split(",") if p.strip()
         }
         requested_profiles = set(args.profile).union(profiles_from_env)
+        if not requested_profiles:
+            # docker-compose treats no profiles as the "" profile
+            requested_profiles = {""}
 
         target_service = getattr(
             args, "service", None

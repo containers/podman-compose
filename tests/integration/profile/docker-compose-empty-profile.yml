@@ -1,0 +1,7 @@
+services:
+    empty-profile:
+      image: nopush/podman-compose-test
+      profiles: [""]
+    dev-profile:
+      image: nopush/podman-compose-test
+      profiles: ["dev"]
