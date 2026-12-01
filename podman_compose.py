@@ -2914,6 +2914,11 @@ class PodmanCompose:
         # Compose Spec, without changing the legacy merge behavior of
         # files passed directly via ``-f``.
         include_origin_files: set[str] = set()
+        # Optional ``project_directory`` declared next to an ``include`` entry,
+        # keyed by the included file path. It overrides the default base (the
+        # included file's own directory) used to resolve relative paths inside
+        # the included file, per the Compose Spec ``include`` section.
+        include_project_dirs: dict[str, str] = {}
 
         while True:
             try:
@@ -2942,7 +2947,11 @@ class PodmanCompose:
             # sub_dir so volumes / env_file / build.context get rewritten.
             file_sub_dir = ""
             if filename in include_origin_files:
-                file_dir = os.path.dirname(os.path.abspath(filename))
+                # ``project_directory`` overrides the included file's own
+                # directory as the base for relative paths (Compose Spec).
+                file_dir = include_project_dirs.get(
+                    filename, os.path.dirname(os.path.abspath(filename))
+                )
                 file_sub_dir = os.path.relpath(file_dir, self.dirname)
                 if file_sub_dir == ".":
                     file_sub_dir = ""
@@ -2998,22 +3007,34 @@ class PodmanCompose:
                 for item in include:
                     if isinstance(item, str):
                         new_includes.append(os.path.join(os.path.dirname(filename), item))
-                    elif isinstance(item, dict):
-                        if "path" not in item:
-                            raise RuntimeError("Missing required 'path' key in `include` block")
-                        path = item["path"]
-                        if isinstance(path, str):
-                            new_includes.append(os.path.join(os.path.dirname(filename), path))
-                        elif isinstance(path, list):
-                            new_includes.extend(
-                                os.path.join(os.path.dirname(filename), p) for p in path
-                            )
-                        else:
-                            raise RuntimeError("'path' must be a string or a list of strings")
-                    else:
+                        continue
+                    if not isinstance(item, dict):
                         raise RuntimeError(
                             "Items in `include` must be strings or dictionaries with a 'path' key"
                         )
+                    if "path" not in item:
+                        raise RuntimeError("Missing required 'path' key in `include` block")
+                    project_directory = item.get("project_directory")
+                    if project_directory is not None and not isinstance(project_directory, str):
+                        raise RuntimeError(
+                            "`project_directory` in `include` block must be a string"
+                        )
+                    path = item["path"]
+                    if isinstance(path, str):
+                        item_includes = [os.path.join(os.path.dirname(filename), path)]
+                    elif isinstance(path, list):
+                        item_includes = [os.path.join(os.path.dirname(filename), p) for p in path]
+                    else:
+                        raise RuntimeError("'path' must be a string or a list of strings")
+                    if project_directory is not None:
+                        # ``project_directory`` is resolved relative to the
+                        # Compose file that declares the ``include`` entry.
+                        project_dir = os.path.abspath(
+                            os.path.join(os.path.dirname(filename), project_directory)
+                        )
+                        for included in item_includes:
+                            include_project_dirs[included] = project_dir
+                    new_includes.extend(item_includes)
                 files.extend(new_includes)
                 include_origin_files.update(new_includes)
                 # As compose obj is updated and tested with every loop, not deleting `include`
