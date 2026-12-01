@@ -1,0 +1,1 @@
+Fixed the long syntax of `include:` so that `project_directory` is used as the base for resolving relative paths in the included Compose file, instead of being silently ignored.

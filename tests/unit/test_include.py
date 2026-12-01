@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import shutil
 import unittest
 from typing import Any
 
@@ -26,6 +27,7 @@ class TestIncludeDict(unittest.TestCase):
         for f in self.test_files:
             if os.path.exists(f):
                 os.remove(f)
+        shutil.rmtree("test-project-dir", ignore_errors=True)
 
     def write_yaml(self, name: str, content: dict[str, Any]) -> None:
         with open(name, "w", encoding="utf-8") as f:
@@ -64,6 +66,43 @@ class TestIncludeDict(unittest.TestCase):
         for svc in expected_included_services:
             self.assertIn(svc, self.podman_compose.services)
 
+    def _write_include_with_volume(self, include_entry: dict[str, Any]) -> str:
+        os.makedirs("test-project-dir", exist_ok=True)
+        self.write_yaml(
+            "test-project-dir/test-compose-include.yaml",
+            {
+                "services": {
+                    "base_web": {
+                        "image": "nginx:alpine",
+                        "volumes": ["./data:/data"],
+                    }
+                }
+            },
+        )
+        self.write_yaml(
+            "test-compose-main.yaml",
+            {
+                "include": [include_entry],
+                "services": {"web": {"image": "alpine:latest"}},
+            },
+        )
+        self.podman_compose._parse_compose_file()
+        volume_source = self.podman_compose.services["base_web"]["volumes"][0]
+        return volume_source.split(":")[0]
+
+    def test_parse_compose_file_include_project_directory(self) -> None:
+        source = self._write_include_with_volume({
+            "path": "./test-project-dir/test-compose-include.yaml",
+            "project_directory": ".",
+        })
+        self.assertEqual(os.path.realpath(source), os.path.realpath("data"))
+
+    def test_parse_compose_file_include_defaults_to_included_dir(self) -> None:
+        source = self._write_include_with_volume({
+            "path": "./test-project-dir/test-compose-include.yaml",
+        })
+        self.assertEqual(os.path.realpath(source), os.path.realpath("test-project-dir/data"))
+
     @parameterized.expand([
         ("not_a_list", {"path": {"./test-compose-include.yaml"}}, "`include` must be a list"),
         (
@@ -72,6 +111,11 @@ class TestIncludeDict(unittest.TestCase):
             "Missing required 'path' key in `include` block",
         ),
         ("path_not_list_or_string", [{"path": {}}], "'path' must be a string or a list of strings"),
+        (
+            "project_directory_not_string",
+            [{"path": "./test-compose-include.yaml", "project_directory": 1}],
+            "`project_directory` in `include` block must be a string",
+        ),
         (
             "item_wrong_format",
             [["./test-compose-include.yaml"]],
