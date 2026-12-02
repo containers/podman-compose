@@ -4691,6 +4691,21 @@ def get_volume_names(compose: PodmanCompose, cnt: dict) -> list[str]:
     return ls
 
 
+@cmd_run(podman_compose, "create", "Creates containers for a service")
+async def compose_create(compose: PodmanCompose, args: argparse.Namespace) -> int | None:
+    up_args = argparse.Namespace(
+        **dict(
+            args.__dict__,
+            no_start=True,
+            detach=True,
+            no_deps=False,
+            no_attach=[],
+            no_hosts=False,
+        )
+    )
+    return await compose.commands["up"](compose, up_args)
+
+
 @cmd_run(podman_compose, "down", "tear down entire stack")
 async def compose_down(compose: PodmanCompose, args: argparse.Namespace) -> None:
     excluded = get_excluded(compose, args, DependField.DEPENDENTS)
@@ -5315,11 +5330,6 @@ def compose_up_parse(parser: argparse.ArgumentParser) -> None:
             Incompatible with --abort-on-container-exit and --abort-on-container-failure.",
     )
     parser.add_argument("--no-color", action="store_true", help="Produce monochrome output.")
-    parser.add_argument(
-        "--quiet-pull",
-        action="store_true",
-        help="Pull without printing progress information.",
-    )
     parser.add_argument("--no-deps", action="store_true", help="Don't start linked services.")
     parser.add_argument(
         "--no-attach",
@@ -5329,33 +5339,14 @@ def compose_up_parse(parser: argparse.ArgumentParser) -> None:
         help="Do not attach to SERVICE.",
     )
     parser.add_argument(
-        "--force-recreate",
-        action="store_true",
-        help="Recreate containers even if their configuration and image haven't changed.",
-    )
-    parser.add_argument(
         "--always-recreate-deps",
         action="store_true",
         help="Recreate dependent containers. Incompatible with --no-recreate.",
     )
     parser.add_argument(
-        "--no-recreate",
-        action="store_true",
-        help="If containers already exist, don't recreate them. Incompatible with --force-recreate "
-        "and -V.",
-    )
-    parser.add_argument(
-        "--no-build",
-        action="store_true",
-        help="Don't build an image, even if it's missing.",
-    )
-    parser.add_argument(
         "--no-start",
         action="store_true",
         help="Don't start the services after creating them.",
-    )
-    parser.add_argument(
-        "--build", action="store_true", help="Build images before starting containers."
     )
     parser.add_argument(
         "--abort-on-container-exit",
@@ -5384,19 +5375,6 @@ def compose_up_parse(parser: argparse.ArgumentParser) -> None:
         help="Recreate anonymous volumes instead of retrieving data from the previous containers.",
     )
     parser.add_argument(
-        "--remove-orphans",
-        action="store_true",
-        help="Remove containers for services not defined in the Compose file.",
-    )
-    # `--scale` argument needs to store as single value and not append,
-    # as multiple scale values could be confusing.
-    parser.add_argument(
-        "--scale",
-        metavar="SERVICE=NUM",
-        help="Scale SERVICE to NUM instances. "
-        "Overrides the `scale` setting in the Compose file if present.",
-    )
-    parser.add_argument(
         "--exit-code-from",
         metavar="SERVICE",
         type=str,
@@ -5408,6 +5386,47 @@ def compose_up_parse(parser: argparse.ArgumentParser) -> None:
         "--no-hosts",
         action="store_true",
         help="Do not modify the /etc/hosts file in the container.",
+    )
+
+
+@cmd_parse(podman_compose, ["up", "create"])
+def compose_up_create_parse(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--quiet-pull",
+        action="store_true",
+        help="Pull without printing progress information.",
+    )
+    parser.add_argument(
+        "--force-recreate",
+        action="store_true",
+        help="Recreate containers even if their configuration and image haven't changed.",
+    )
+    parser.add_argument(
+        "--no-recreate",
+        action="store_true",
+        help="If containers already exist, don't recreate them. "
+        "Incompatible with --force-recreate.",
+    )
+    parser.add_argument(
+        "--no-build",
+        action="store_true",
+        help="Don't build an image, even if it's missing.",
+    )
+    parser.add_argument(
+        "--build", action="store_true", help="Build images before starting containers."
+    )
+    parser.add_argument(
+        "--remove-orphans",
+        action="store_true",
+        help="Remove containers for services not defined in the Compose file.",
+    )
+    # `--scale` argument needs to store as single value and not append,
+    # as multiple scale values could be confusing.
+    parser.add_argument(
+        "--scale",
+        metavar="SERVICE=NUM",
+        help="Scale SERVICE to NUM instances. "
+        "Overrides the `scale` setting in the Compose file if present.",
     )
 
 
@@ -5724,7 +5743,7 @@ class PullPolicyAction(argparse.Action):
         namespace.pull = "newer" if values is None else values
 
 
-@cmd_parse(podman_compose, ["build", "up"])
+@cmd_parse(podman_compose, ["build", "up", "create"])
 def compose_build_up_parse(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "--pull",
@@ -5756,7 +5775,7 @@ def compose_build_up_parse(parser: argparse.ArgumentParser) -> None:
     )
 
 
-@cmd_parse(podman_compose, ["build", "up", "down", "start", "stop", "restart", "rm"])
+@cmd_parse(podman_compose, ["build", "up", "create", "down", "start", "stop", "restart", "rm"])
 def compose_build_parse(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "services",

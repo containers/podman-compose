@@ -1,0 +1,11 @@
+services:
+  db:
+    image: nopush/podman-compose-test
+    command: ["dumb-init", "sleep", "infinity"]
+  web:
+    image: nopush/podman-compose-test
+    command: ["dumb-init", "sleep", "infinity"]
+    depends_on: [db]
+  other:
+    image: nopush/podman-compose-test
+    command: ["dumb-init", "sleep", "infinity"]
