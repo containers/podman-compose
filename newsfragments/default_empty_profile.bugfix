@@ -1,0 +1,1 @@
+Enable services with the empty-named profile (`""`) when no profile is requested, like docker-compose does.

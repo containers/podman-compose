@@ -10,6 +10,7 @@ Tests the podman-compose config command which is used to return defined compose 
 import os
 import unittest
 
+import yaml
 from parameterized import parameterized
 
 from tests.integration.test_utils import RunSubprocessMixin
@@ -80,3 +81,22 @@ class TestComposeConfig(unittest.TestCase, RunSubprocessMixin):
             actual_services[service] = service in actual_output
 
         self.assertEqual(expected_services, actual_services)
+
+    @parameterized.expand([
+        ([], ["empty-profile"]),
+        (["--profile", "dev"], ["dev-profile"]),
+    ])
+    def test_config_empty_profile(self, profile_args: list, expected_services: list) -> None:
+        config_cmd = [
+            "coverage",
+            "run",
+            podman_compose_path(),
+            "-f",
+            os.path.join(test_path(), "profile", "docker-compose-empty-profile.yml"),
+            *profile_args,
+            "config",
+        ]
+        out, _ = self.run_subprocess_assert_returncode(config_cmd)
+
+        config = yaml.safe_load(out.decode("utf-8"))
+        self.assertEqual(list(config["services"]), expected_services)
