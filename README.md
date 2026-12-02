@@ -82,6 +82,12 @@ Fedora (starting from f31) repositories:
 sudo dnf install podman-compose
 ```
 
+openSUSE Tumbleweed:
+
+```bash
+sudo zypper install podman-compose
+```
+
 Homebrew:
 
 ```bash
@@ -114,6 +120,12 @@ or on Fedora:
 
 ```bash
 sudo dnf install python3-pyyaml python3-dotenv
+```
+
+or on openSUSE:
+
+```bash
+sudo zypper install python3-PyYAML python3-python-dotenv
 ```
 
 Then download the script:
