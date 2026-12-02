@@ -83,8 +83,13 @@ class TestComposeRunLogFormat(unittest.IsolatedAsyncioTestCase):
         string = self.unicode_sample
         mid = 4
         reader = DummyReader([string[mid:]])
-        with self.assertRaises(UnicodeDecodeError):
-            await self.p._format_stream(reader, self.buffer, 'LL:')  # type: ignore[arg-type]
+        await self.p._format_stream(reader, self.buffer, 'LL:')  # type: ignore[arg-type]
+        self.assertEqual(self.buffer.getvalue(), 'LL: \ufffd\ufffd\n')
+
+    async def test_invalid_utf8_does_not_stop_stream(self) -> None:
+        reader = DummyReader([b'\xff\n', b'ok\n'])
+        await self.p._format_stream(reader, self.buffer, 'LL:')  # type: ignore[arg-type]
+        self.assertEqual(self.buffer.getvalue(), 'LL: \ufffd\nLL: ok\n')
 
 
 def get_minimal_podman() -> Podman:

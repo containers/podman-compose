@@ -1932,7 +1932,7 @@ class Podman:
         self, reader: asyncio.StreamReader, sink: Any, log_formatter: str
     ) -> None:
         line_ongoing = False
-        decoder = codecs.getincrementaldecoder("utf-8")()
+        decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
 
         def _formatted_print_with_nl(s: str) -> None:
             if line_ongoing:
