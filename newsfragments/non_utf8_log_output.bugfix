@@ -1,0 +1,1 @@
+``up`` and ``logs`` no longer hang when a container writes non-UTF-8 (binary) output to stdout/stderr: undecodable bytes are now replaced instead of raising ``UnicodeDecodeError`` and abandoning the stream (#1374).
