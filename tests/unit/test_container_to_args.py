@@ -5,6 +5,7 @@ import shutil
 import subprocess
 import unittest
 from typing import Any
+from typing import Union
 from unittest import mock
 
 from parameterized import parameterized
@@ -841,6 +842,197 @@ class TestContainerToArgs(unittest.IsolatedAsyncioTestCase):
                 "busybox",
             ],
         )
+
+    @parameterized.expand([
+        (
+            "short_bind_idmap",
+            True,
+            "./foo:/mnt:idmap",
+            ["-v", f"{get_test_file_path('test_dirname/foo')}:/mnt:idmap"],
+        ),
+        (
+            "short_bind_idmap_mapping_with_other_options",
+            True,
+            "./foo:/mnt:ro,idmap=uids=0-1-10#10-11-10;gids=0-100-10",
+            [
+                "-v",
+                f"{get_test_file_path('test_dirname/foo')}:/mnt:"
+                "ro,idmap=uids=0-1-10#10-11-10;gids=0-100-10",
+            ],
+        ),
+        (
+            "short_bind_idmap_mount",
+            False,
+            "./foo:/mnt:idmap=gids=300-300-100",
+            [
+                "--mount",
+                f"type=bind,source={get_test_file_path('test_dirname/foo')},destination=/mnt,"
+                "idmap=gids=300-300-100",
+            ],
+        ),
+        (
+            "short_volume_idmap",
+            True,
+            "volname:/mnt:idmap",
+            ["--mount", "type=volume,source=volname,destination=/mnt,idmap"],
+        ),
+        (
+            "long_bind_idmap",
+            True,
+            {
+                "type": "bind",
+                "source": "./foo",
+                "target": "/mnt",
+                "x-podman.idmap": "uids=0-1-10",
+            },
+            ["-v", f"{get_test_file_path('test_dirname/foo')}:/mnt:idmap=uids=0-1-10"],
+        ),
+        (
+            "long_volume_idmap",
+            True,
+            {
+                "type": "volume",
+                "source": "volname",
+                "target": "/mnt",
+                "x-podman.idmap": True,
+            },
+            ["--mount", "type=volume,source=volname,destination=/mnt,idmap"],
+        ),
+        (
+            "long_glob_idmap",
+            True,
+            {
+                "type": "glob",
+                "source": "/foo/*.ext",
+                "target": "/mnt",
+                "x-podman.idmap": True,
+            },
+            ["--mount", "type=glob,source=/foo/*.ext,destination=/mnt,idmap"],
+        ),
+        (
+            "long_bind_idmap_false",
+            True,
+            {
+                "type": "bind",
+                "source": "./foo",
+                "target": "/mnt",
+                "x-podman.idmap": False,
+            },
+            ["-v", f"{get_test_file_path('test_dirname/foo')}:/mnt"],
+        ),
+        (
+            "long_bind_idmap_string_false",
+            True,
+            {
+                "type": "bind",
+                "source": "./foo",
+                "target": "/mnt",
+                "x-podman.idmap": "False",
+            },
+            ["-v", f"{get_test_file_path('test_dirname/foo')}:/mnt"],
+        ),
+        (
+            "long_bind_idmap_string_true",
+            True,
+            {
+                "type": "bind",
+                "source": "./foo",
+                "target": "/mnt",
+                "x-podman.idmap": "true",
+            },
+            ["-v", f"{get_test_file_path('test_dirname/foo')}:/mnt:idmap"],
+        ),
+    ])
+    async def test_volumes_idmap(
+        self,
+        test_name: str,
+        prefer_volume: bool,
+        volume: Union[str, dict],
+        expected_additional_args: list,
+    ) -> None:
+        c = create_compose_mock()
+        c.prefer_volume_over_mount = prefer_volume
+        c.vols = {"volname": {"name": "volname"}}
+
+        cnt = get_minimal_container()
+        cnt["_service"] = cnt["service_name"]
+        cnt["volumes"] = [volume]
+
+        args = await container_to_args(c, cnt)
+        self.assertEqual(
+            args,
+            [
+                "--name=project_name_service_name1",
+                "-d",
+                *expected_additional_args,
+                "--network=bridge:alias=service_name",
+                "busybox",
+            ],
+        )
+
+    async def test_volumes_idmap_invalid_type(self) -> None:
+        c = create_compose_mock()
+        cnt = get_minimal_container()
+        cnt["_service"] = cnt["service_name"]
+        cnt["volumes"] = [
+            {"type": "bind", "source": "./foo", "target": "/mnt", "x-podman.idmap": 2}
+        ]
+
+        with self.assertRaisesRegex(ValueError, "x-podman.idmap must be"):
+            await container_to_args(c, cnt)
+
+    @parameterized.expand([
+        (
+            "long_syntax_no",
+            {"type": "bind", "source": "./foo", "target": "/mnt", "x-podman.idmap": "no"},
+        ),
+        (
+            "long_syntax_unknown_key_after_valid",
+            {
+                "type": "bind",
+                "source": "./foo",
+                "target": "/mnt",
+                "x-podman.idmap": "uids=0-1-10;foo=1",
+            },
+        ),
+        (
+            "long_syntax_comma",
+            {
+                "type": "bind",
+                "source": "./foo",
+                "target": "/mnt",
+                "x-podman.idmap": "uids=0-1-10,gids=0-1-10",
+            },
+        ),
+        (
+            "long_syntax_colon",
+            {"type": "bind", "source": "./foo", "target": "/mnt", "x-podman.idmap": "uids=0:1:10"},
+        ),
+    ])
+    async def test_volumes_idmap_invalid_mapping(self, test_name: str, volume: dict) -> None:
+        c = create_compose_mock()
+        cnt = get_minimal_container()
+        cnt["_service"] = cnt["service_name"]
+        cnt["volumes"] = [volume]
+
+        with self.assertRaisesRegex(ValueError, "invalid idmap mapping"):
+            await container_to_args(c, cnt)
+
+    @parameterized.expand([
+        ("mount", False),
+        ("volume", True),
+    ])
+    async def test_volumes_idmap_unsupported_mount_type(
+        self, test_name: str, prefer_volume: bool
+    ) -> None:
+        c = create_compose_mock()
+        c.prefer_volume_over_mount = prefer_volume
+        cnt = get_minimal_container()
+        cnt["_service"] = cnt["service_name"]
+        cnt["volumes"] = [{"type": "tmpfs", "target": "/mnt", "x-podman.idmap": True}]
+
+        with self.assertRaisesRegex(ValueError, "only for bind, glob and volume mounts"):
+            await container_to_args(c, cnt)
 
     @parameterized.expand([
         (

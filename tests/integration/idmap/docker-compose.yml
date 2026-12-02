@@ -1,0 +1,12 @@
+services:
+  idmap:
+    image: busybox
+    volumes:
+      - ./:/mnt/short_bind:idmap
+      - idmap_vol:/mnt/short_volume:ro,idmap
+      - type: bind
+        source: ./
+        target: /mnt/long_bind
+        x-podman.idmap: "uids=0-1-10;gids=0-1-10"
+volumes:
+  idmap_vol:
