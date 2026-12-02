@@ -16,7 +16,7 @@ Bug fixes
 - Fixed the bug in parsing to add identify `extra-hosts` field in build parameters.
 - Fixed TypeError when parsing 'include' items that are formatted as detailed mappings (dictionaries).
 - Fixed shell error: `unknown flag: --policy`.
-- Fixed !reset and !override tags used used with extended compose file
+- Fixed !reset and !override tags used with extended compose file
 - Fixed freeze caused by too long log lines containing multibyte characters.
 - Fixed crash on merging named volumes with driver options into the uncustomized named volumes
 - Fixed `--pull` option in `build` and `up` command can not set to pull policy explicitly.
