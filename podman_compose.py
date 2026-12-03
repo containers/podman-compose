@@ -2958,6 +2958,7 @@ class PodmanCompose:
             # **project_name** is initialized to the argument of the `-p` command line flag.
             if not project_name:
                 project_name = self.environ.get("COMPOSE_PROJECT_NAME")
+                from_env = bool(project_name)
                 if not project_name:
                     project_name = content.get("name")
                 if not project_name:
@@ -2966,6 +2967,8 @@ class PodmanCompose:
                 # More strict then actually needed for simplicity:
                 # podman requires [a-zA-Z0-9][a-zA-Z0-9_.-]*
                 project_name_normalized = norm_re.sub("", project_name)
+                if not from_env:
+                    project_name_normalized = project_name_normalized.lstrip("_-")
                 if not project_name_normalized:
                     raise RuntimeError(f"Project name [{project_name}] normalized to empty")
                 project_name = project_name_normalized
@@ -5124,6 +5127,8 @@ def build_compose_config(compose: PodmanCompose) -> dict[str, Any]:
     for key, value in config.items():
         if key not in ("services", "networks"):
             result[key] = value
+    if "name" in result:
+        result["name"] = compose.project_name
 
     if compose.networks:
         used_networks = _get_used_networks(compose.services, compose.default_net)

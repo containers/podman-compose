@@ -251,7 +251,7 @@ class TestBuildComposeConfig(unittest.TestCase):
             services={"web": {"image": "nginx"}},
             networks={"default": None},
             default_net="default",
-            merged_yaml="name: my-project\nx-custom: some-value\nconfigs:\n  my_config:\n    "
+            merged_yaml="name: test_project\nx-custom: some-value\nconfigs:\n  my_config:\n    "
             "file: ./config.txt\n",
         )
         self.assertEqual(
@@ -262,7 +262,7 @@ class TestBuildComposeConfig(unittest.TestCase):
                     image: nginx
                     networks:
                       default: null
-                name: my-project
+                name: test_project
                 x-custom: some-value
                 configs:
                   my_config:
@@ -272,6 +272,15 @@ class TestBuildComposeConfig(unittest.TestCase):
                     name: test_project_default
                 """),
         )
+
+    def test_name_shows_normalized_project_name(self) -> None:
+        compose = self._create_compose_mock(
+            services={"web": {"image": "nginx"}},
+            networks={"default": None},
+            default_net="default",
+            merged_yaml="name: _test_project\n",
+        )
+        self.assertEqual(build_compose_config(compose)["name"], "test_project")
 
     def test_merged_yaml_volumes_and_secrets_preserved(self) -> None:
         compose = self._create_compose_mock(
