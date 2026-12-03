@@ -36,6 +36,7 @@ from typing import Callable
 from typing import ClassVar
 from typing import Iterable
 from typing import Sequence
+from typing import cast
 from typing import overload
 from urllib.parse import quote
 
@@ -602,7 +603,14 @@ def norm_as_dict(src: None | dict[str, str | None] | list[str] | str) -> dict[st
     elif isinstance(src, dict):
         dst = dict(src)
     elif is_list(src):
-        dst = [i.split("=", 1) for i in src if i]  # type: ignore[assignment]
+        items = list(src)
+        for item in items:
+            if not isinstance(item, str):
+                raise PodmanComposeError(
+                    f"unexpected type {type(item).__name__} in list entry: {item!r}; "
+                    'expected a "KEY=value" string'
+                )
+        dst = [i.split("=", 1) for i in items if i]  # type: ignore[assignment]
         dst = [(a if len(a) == 2 else (a[0], None)) for a in dst]  # type: ignore[assignment]
         dst = dict(dst)
     elif isinstance(src, str):
@@ -1130,6 +1138,15 @@ def container_to_cpu_res_args(cnt: dict[str, Any], podman_args: list[str]) -> No
             "--memory-reservation",
             str(mem_res).lower(),
         ))
+    #  memswap_limit is an existing label for the Podman service.
+    #  A value of 0 means the setting is ignored, -1 means unlimited swap.
+    # https://github.com/compose-spec/compose-spec/blob/master/spec.md#memswap_limit
+    memswap = cnt.get("memswap_limit")
+    if memswap:
+        podman_args.extend((
+            "--memory-swap",
+            str(memswap).lower(),
+        ))
 
     # Handle pids limit from both container level and deploy section
     pids_limit = cnt.get("pids_limit")
@@ -1435,7 +1452,14 @@ async def container_to_args(
         podman_args.append(f"--pod={pod}")
     deps = []
     for dep_srv in cnt.get("_deps", []):
-        deps.extend(compose.container_names_by_service.get(dep_srv.name, []))
+        # Only add podman-level --requires for service_started condition.
+        # Oneshot containers (service_completed_successfully) and health-checked
+        # containers (service_healthy) are handled by check_dep_conditions at
+        # start time. Adding --requires for them creates transitive dependency
+        # chains that podman's graph resolver fails on when intermediate
+        # containers have already exited (podman 5.x dependency graph bug).
+        if dep_srv.condition == ServiceDependencyCondition.RUNNING:
+            deps.extend(compose.container_names_by_service.get(dep_srv.name, []))
     if deps and not no_deps:
         deps_csv = ",".join(deps)
         podman_args.append(f"--requires={deps_csv}")
@@ -1736,28 +1760,17 @@ class ServiceDependencyCondition(Enum):
             raise ValueError(f"Value '{value}' is not a valid condition for a service dependency")
 
 
+@dataclass(frozen=True)
 class ServiceDependency:
-    def __init__(self, name: str, condition: str) -> None:
-        self._name = name
-        self._condition = ServiceDependencyCondition.from_value(condition)
+    name: str
+    condition: str | ServiceDependencyCondition = "service_started"
+    required: bool = True
 
-    @property
-    def name(self) -> str:
-        return self._name
-
-    @property
-    def condition(self) -> ServiceDependencyCondition:
-        return self._condition
-
-    def __hash__(self) -> int:
-        # Compute hash based on the frozenset of items to ensure order does not matter
-        return hash(('name', self._name) + ('condition', self._condition))
-
-    def __eq__(self, other: Any) -> bool:
-        # Compare equality based on dictionary content
-        if isinstance(other, ServiceDependency):
-            return self._name == other.name and self._condition == other.condition
-        return False
+    def __post_init__(self) -> None:
+        if isinstance(self.condition, str):
+            object.__setattr__(
+                self, "condition", ServiceDependencyCondition.from_value(self.condition)
+            )
 
 
 def rec_deps(
@@ -1790,7 +1803,11 @@ def calc_dependents(services: dict[str, Any]) -> None:
         for dep in deps:
             if dep.name in services:
                 services[dep.name].setdefault(DependField.DEPENDENTS, set()).add(
-                    ServiceDependency(name, dep.condition.value)
+                    ServiceDependency(
+                        name,
+                        cast(ServiceDependencyCondition, dep.condition).value,
+                        dep.required,
+                    )
                 )
 
 
@@ -1813,7 +1830,10 @@ def flat_deps(services: dict[str, Any], with_extends: bool = False) -> None:
         # the compose file has been normalized. depends_on, if exists, can only be a dictionary
         # the normalization adds a "service_started" condition by default
         deps_ls = srv.get("depends_on", {})
-        deps_ls = [ServiceDependency(k, v["condition"]) for k, v in deps_ls.items()]
+        deps_ls = [
+            ServiceDependency(k, v["condition"], v.get("required", True))
+            for k, v in deps_ls.items()
+        ]
         deps.update(deps_ls)
         # parse link to get service name and remove alias
         links_ls = srv.get("links", [])
@@ -1972,12 +1992,16 @@ class Podman:
         *,
         suppress_output: bool = False,
         pass_stdin: bool = False,
+        container_name: str | None = None,
         # Intentionally mutable default argument to hold references to tasks
         task_reference: set[asyncio.Task] = set(),
     ) -> int | None:
         async with self.semaphore:
             cmd_args = list(map(str, cmd_args or []))
             xargs = self.compose.get_podman_args(cmd) if cmd else []
+            if cmd == "build" and cmd_args:
+                # keep the build context as the last argument
+                cmd_args[-1:-1] = self.compose.get_podman_cmd_args(cmd)
             cmd_ls = [self.podman_path, *podman_args] + xargs + cmd_args
             log.info(" ".join([str(i) for i in cmd_ls]))
             if self.dry_run:
@@ -2032,6 +2056,12 @@ class Podman:
             except asyncio.CancelledError:
                 log.info("Sending termination signal")
                 p.terminate()
+                if container_name:
+                    log.info("Stopping container %s", container_name)
+                    try:
+                        await self.run([], "stop", ["-t", "10", container_name])
+                    except Exception as e:  # pylint: disable=broad-exception-caught
+                        log.warning("Error stopping container %s: %s", container_name, e)
                 try:
                     exit_code = await wait_with_timeout(p.wait(), 10)
                 except TimeoutError:
@@ -2110,6 +2140,27 @@ class Podman:
         }
 
 
+def validate_service_definitions(services: Any) -> None:
+    """
+    Ensure the ``services`` section and every service definition is a mapping.
+
+    This validates the *section* and its *values*. A tag wrapping the whole
+    section (``services: !override``) is not a mapping at all, so callers that
+    may receive one handle it before calling this function.
+    """
+    if not isinstance(services, dict):
+        raise PodmanComposeError("services must be a mapping")
+    for name, config in services.items():
+        # A tag on an individual service value (``app: !override``) is not a
+        # mapping yet. This function also runs per file, before files are
+        # merged, so such a tag is legitimately still unresolved here and is
+        # not an error.
+        if isinstance(config, (OverrideTag, ResetTag)):
+            continue
+        if not isinstance(config, dict):
+            raise PodmanComposeError(f"services.{name} must be a mapping")
+
+
 def normalize_service(service: dict[str, Any], sub_dir: str = "") -> dict[str, Any]:
     if isinstance(service, ResetTag):
         return service
@@ -2147,7 +2198,7 @@ def normalize_service(service: dict[str, Any], sub_dir: str = "") -> dict[str, A
             continue
         if key == "volumes" and service[key] is None:
             raise PodmanComposeError("ERROR: volumes must be a list")
-        if isinstance(service[key], str):
+        if isinstance(service[key], str) or (key == "env_file" and isinstance(service[key], dict)):
             service[key] = [service[key]]
     if "security_opt" in service:
         sec_ls = service["security_opt"]
@@ -2235,6 +2286,12 @@ def normalize(compose: dict[str, Any], sub_dir: str = "") -> dict[str, Any]:
     Compose Spec resolution of paths in ``include:``d files).
     """
     services = compose.get("services", {}) or {}
+    if isinstance(services, (OverrideTag, ResetTag)):
+        # Note this is the *section* level, distinct from a tag on an
+        # individual service value, which is handled in
+        # validate_service_definitions().
+        return compose
+    validate_service_definitions(services)
     for service in services.values():
         normalize_service(service, sub_dir)
     return compose
@@ -2250,6 +2307,24 @@ def normalize_service_final(service: dict[str, Any], project_dir: str) -> dict[s
         if not isinstance(service["build"], dict):
             service["build"] = {}
         service["build"]["context"] = context
+    if "volumes" in service:
+        new_volumes = []
+        for v in service["volumes"]:
+            if isinstance(v, str):  # short form volume source:target:options
+                mount_a = v.split(":")
+                if mount_a and dir_re.match(mount_a[0]):
+                    mount_a[0] = os.path.abspath(
+                        os.path.join(project_dir, os.path.expanduser(mount_a[0]))
+                    )
+                    v = ":".join(mount_a)
+            elif isinstance(v, dict):  # long form
+                source = v.get("source")
+                if isinstance(source, str) and dir_re.match(source):
+                    v["source"] = os.path.abspath(
+                        os.path.join(project_dir, os.path.expanduser(source))
+                    )
+            new_volumes.append(v)
+        service["volumes"] = new_volumes
     return service
 
 
@@ -2370,7 +2445,7 @@ def rec_merge(target: dict[str, Any], *sources: dict[str, Any]) -> dict[str, Any
 def load_yaml_or_die(file_path: str, stream: Any) -> dict[str, Any]:
     try:
         return yaml.safe_load(stream)
-    except yaml.scanner.ScannerError as e:
+    except yaml.YAMLError as e:
         log.fatal("Compose file contains an error:\n%s", e)
         log.info("Compose file %s contains an error:", file_path, exc_info=e)
         sys.exit(1)
@@ -2398,6 +2473,10 @@ def resolve_extends(
             subdirectory = os.path.dirname(filename)
             content = rec_subs(content, environ)
             from_service = content.get(from_service_name, {}) or {}
+            # An empty service definition (``name:``) is a valid placeholder in
+            # an extended file, but any other non-mapping value would crash
+            if not isinstance(from_service, dict):
+                raise PodmanComposeError(f"services.{from_service_name} must be a mapping")
             normalize_service(from_service, subdirectory)
         else:
             from_service = services.get(from_service_name, {}).copy()
@@ -2516,15 +2595,23 @@ class PodmanCompose:
             log.warning("missing services [%s]", missing_csv)
             sys.exit(1)
 
+    def get_podman_cmd_args(self, cmd: str) -> list[str]:
+        xargs: list[str] = []
+        cmd_norm = cmd if cmd != "create" else "run"
+        cmd_args = self.global_args.__dict__.get(f"podman_{cmd_norm}_args", [])
+        for args in cmd_args:
+            xargs.extend(shlex.split(args))
+        return xargs
+
     def get_podman_args(self, cmd: str) -> list[str]:
         xargs = []
         for args in self.global_args.podman_args:
             xargs.extend(shlex.split(args))
         xargs += [cmd]
-        cmd_norm = cmd if cmd != "create" else "run"
-        cmd_args = self.global_args.__dict__.get(f"podman_{cmd_norm}_args", [])
-        for args in cmd_args:
-            xargs.extend(shlex.split(args))
+        # `build` inserts these itself, after the compose file's options, so that they take
+        # precedence (the last occurrence of an option wins).
+        if cmd != "build":
+            xargs += self.get_podman_cmd_args(cmd)
         return xargs
 
     async def run(self, argv: list[str] | None = None) -> None:
@@ -2935,7 +3022,10 @@ class PodmanCompose:
                 # Solution is to remove 'include' key from compose obj. This doesn't break
                 # having `include` present and correctly processed in included files
                 del compose["include"]
-        defined_services = compose.get("services") or {}
+        defined_services = compose.get("services")
+        if defined_services is not None:
+            validate_service_definitions(defined_services)
+        defined_services = defined_services or {}
         resolved_services = self._resolve_profiles(defined_services, target, requested_profiles)
         # services that are disabled by their profiles can still be used as a base in `extends`
         extends_only_services = self._resolve_extends_only_services(
@@ -3626,12 +3716,18 @@ async def compose_pull(compose: PodmanCompose, args: argparse.Namespace) -> int 
     if args.services:
         services = set(args.services)
         img_containers = [cnt for cnt in img_containers if cnt["_service"] in services]
-    images = {cnt["image"] for cnt in img_containers}
     if not args.force_local:
-        local_images = {cnt["image"] for cnt in img_containers if is_local(cnt)}
-        images -= local_images
+        img_containers = [cnt for cnt in img_containers if not is_local(cnt)]
+    pull_targets = {(cnt["image"], cnt.get("platform")) for cnt in img_containers}
     status = 0
-    statuses = await asyncio.gather(*[compose.podman.run([], "pull", [image]) for image in images])
+    statuses = await asyncio.gather(*[
+        compose.podman.run(
+            [],
+            "pull",
+            ["--platform", platform, image] if platform else [image],
+        )
+        for image, platform in pull_targets
+    ])
     for s in statuses:
         if s is not None and s != 0:
             status = s
@@ -3918,11 +4014,12 @@ def get_excluded(
     return excluded
 
 
-async def _validate_completed_successfully(
-    compose: PodmanCompose, container_names: list[str]
-) -> None:
-    # Poll until all containers have left the 'created' state
-    # This prevents podman wait from racing against container startup
+async def _wait_until_not_created(compose: PodmanCompose, container_names: list[str]) -> None:
+    """Poll until all containers have left the 'created' state
+
+    This prevents podman wait from racing against container startup: for a container that was
+    created but not started yet, some conditions are reported as fulfilled right away.
+    """
     last_log_time = 0.0
     while True:
         try:
@@ -3946,6 +4043,12 @@ async def _validate_completed_successfully(
             )
             last_log_time = now
         await asyncio.sleep(0.05)
+
+
+async def _validate_completed_successfully(
+    compose: PodmanCompose, container_names: list[str]
+) -> None:
+    await _wait_until_not_created(compose, container_names)
 
     # podman does not actually support value "service_completed_successfully"
     # default value "stopped" is sent instead
@@ -3993,7 +4096,12 @@ async def check_dep_conditions(compose: PodmanCompose, deps: set) -> None:
                     )
                     continue
 
-                deps_cd.extend(compose.container_names_by_service[d.name])
+                if d.name in compose.container_names_by_service:
+                    deps_cd.extend(compose.container_names_by_service[d.name])
+                elif not d.required:
+                    log.debug("Dependency %s is not required and not present, skipping", d.name)
+                else:
+                    raise KeyError(f"Required dependency '{d.name}' is missing from the workspace.")
 
         if deps_cd:
 
@@ -4005,6 +4113,11 @@ async def check_dep_conditions(compose: PodmanCompose, deps: set) -> None:
                         if condition == ServiceDependencyCondition.SERVICE_COMPLETED_SUCCESSFULLY:
                             await _validate_completed_successfully(compose, [d_cnt])
                         else:
+                            if condition in (
+                                ServiceDependencyCondition.HEALTHY,
+                                ServiceDependencyCondition.UNHEALTHY,
+                            ):
+                                await _wait_until_not_created(compose, [d_cnt])
                             await compose.podman.output(
                                 [], "wait", [f"--condition={condition.value}", d_cnt]
                             )
@@ -4047,7 +4160,7 @@ async def run_container(
     # start the container
     log.debug("Starting task for container %s", name)
     return await compose.podman.run(  # type: ignore[misc]
-        *command, log_formatter=log_formatter, suppress_output=suppress_output
+        *command, log_formatter=log_formatter, suppress_output=suppress_output, container_name=name
     )
 
 
@@ -4113,6 +4226,8 @@ class PullImageSettings:
 
     ignore_pull_error: bool = False
 
+    platform: str | None = None
+
     def __post_init__(self) -> None:
         if self.policy not in self.POLICY_PRIORITY:
             log.debug("Pull policy %s is not valid, using 'missing' instead", self.policy)
@@ -4131,6 +4246,8 @@ def settings_to_pull_args(settings: PullImageSettings) -> list[str]:
     args = ["--policy", settings.policy]
     if settings.quiet:
         args.append("--quiet")
+    if settings.platform:
+        args.extend(["--platform", settings.platform])
 
     args.append(settings.image)
     return args
@@ -4151,17 +4268,21 @@ async def pull_images(
     services: list[dict[str, Any]],
 ) -> int | None:
     pull_tasks = []
-    settings: dict[str, PullImageSettings] = {}
+    # The same image may be required for several platforms, so deduplicate on the
+    # (image, platform) pair rather than the image name alone.
+    settings: dict[tuple[str, str | None], PullImageSettings] = {}
     for pull_service in services:
         if not is_local(pull_service):
             image = str(pull_service.get("image", ""))
+            platform = pull_service.get("platform")
             policy = getattr(args, "pull", None) or pull_service.get("pull_policy", "missing")
 
-            if image in settings:
-                settings[image].update_policy(policy)
+            key = (image, platform)
+            if key in settings:
+                settings[key].update_policy(policy)
             else:
-                settings[image] = PullImageSettings(
-                    image, policy, getattr(args, "quiet_pull", False)
+                settings[key] = PullImageSettings(
+                    image, policy, getattr(args, "quiet_pull", False), platform=platform
                 )
 
             if "build" in pull_service:
@@ -4170,7 +4291,7 @@ async def pull_images(
                 # we should try to pull the image first,
                 # and then build it if it does not exist.
                 # we should not stop here if pull fails.
-                settings[image].ignore_pull_error = True
+                settings[key].ignore_pull_error = True
 
     for s in settings.values():
         pull_tasks.append(pull_image(podman, s))
@@ -4403,21 +4524,77 @@ async def compose_up(compose: PodmanCompose, args: argparse.Namespace) -> int | 
 
     if args.detach:
         log.info("starting containers (detached): ...")
-        start_error_codes: list[int | None] = []
+        start_names: list[str] = []
+        conditional: list[tuple[str, set[ServiceDependency]]] = []
         for cnt in compose.containers:
             if cnt["_service"] in excluded:
                 log.debug("** skipping start: %s", cnt["name"])
                 continue
-            exit_code = await run_container(
-                compose, cnt["name"], deps_from_container(args, cnt), ([], "start", [cnt["name"]])
-            )
-            start_error_codes.append(exit_code)
+            deps = deps_from_container(args, cnt)
+            non_running_deps = {
+                d for d in deps if d.condition != ServiceDependencyCondition.RUNNING
+            }
+            if non_running_deps:
+                conditional.append((cnt["name"], deps))
+            else:
+                start_names.append(cnt["name"])
+
+        if start_names:
+            # Start all containers in a single podman call so podman can
+            # resolve the full --requires dependency graph. Starting
+            # one-at-a-time fails when a transitive dependency is already
+            # running (podman#25633 / podman 6.x regression).
+            log.debug("Batch-starting %d containers", len(start_names))
+            start_exit_code = await compose.podman.run([], "start", start_names)
+
+            if start_exit_code != 0:
+                log.warning("Batch-start exited with code %d", start_exit_code)
+
+            # Podman's dependency graph resolution can fail for containers
+            # whose transitive dependencies are already running (e.g. oneshot
+            # containers like vault-init that depend on vault-server). After
+            # the batch start, retry any containers still stuck in Created
+            # state individually — their dependencies should now be satisfied.
+            for _ in range(3):
+                created = []
+                for cnt in compose.containers:
+                    if cnt["_service"] in excluded or cnt["name"] not in start_names:
+                        continue
+                    try:
+                        info = await compose.podman.output(
+                            [], "inspect", ["--format={{.State.Status}}", cnt["name"]]
+                        )
+                    except Exception:
+                        pass
+                    else:
+                        created.extend(
+                            [cnt["name"]] if info and info.decode().strip() == "created" else []
+                        )
+                if not created:
+                    break
+                log.debug("Retrying %d containers stuck in Created state", len(created))
+                await compose.podman.run([], "start", created)
+
+        # Containers with non-RUNNING dependencies (oneshot or health-checked)
+        # must validate those conditions before starting; podman cannot resolve
+        # them through --requires, so they are started individually.
+        for name, deps in conditional:
+            await run_container(compose, name, deps, ([], "start", [name]))
 
         if args.wait:
             await wait_for_container_running_healthy(compose, args)
 
-        # return first error code from start calls, if any
-        return next((code for code in start_error_codes if code is not None and code != 0), 0)
+        # return first error code from create calls, if any
+        return next((code for code in create_error_codes if code is not None and code != 0), 0)
+
+    # In attached mode, a failure to create a container means `up` failed. Return the first
+    # create error instead of entering the attach loop, which would otherwise swallow the
+    # exit code (and could hang waiting on other containers).
+    create_error = next(
+        (code for code in create_error_codes if code is not None and code != 0), None
+    )
+    if create_error is not None:
+        return create_error
 
     log.info("starting containers (attached): ...")
 
@@ -4577,7 +4754,7 @@ async def compose_down(compose: PodmanCompose, args: argparse.Namespace) -> None
     for cnt in containers:
         if cnt["_service"] in excluded:
             continue
-        await compose.podman.run([], "rm", [cnt["name"]])
+        await compose.podman.run([], "rm", (["--volumes"] if args.volumes else []) + [cnt["name"]])
 
     orphaned_images = set()
     if args.remove_orphans:
@@ -4633,6 +4810,24 @@ async def compose_down(compose: PodmanCompose, args: argparse.Namespace) -> None
         await compose.podman.run([], "pod", ["rm", pod["name"]])
     for network in await compose.podman.network_ls():
         await compose.podman.run([], "network", ["rm", network])
+
+
+@cmd_run(podman_compose, "rm", "remove stopped service containers")
+async def compose_rm(compose: PodmanCompose, args: argparse.Namespace) -> None:
+    services = set(args.services) if args.services else set(compose.services)
+    containers = list(reversed(compose.containers))
+
+    for cnt in containers:
+        if cnt["_service"] not in services:
+            continue
+        if args.stop:
+            await compose.podman.run([], "stop", ["-i", cnt["name"]])
+        rm_args = []
+        if args.force:
+            rm_args.append("-f")
+        if args.volumes:
+            rm_args.append("-v")
+        await compose.podman.run([], "rm", [*rm_args, cnt["name"]])
 
 
 @cmd_run(podman_compose, "ps", "show status of containers")
@@ -4901,6 +5096,87 @@ async def compose_logs(compose: PodmanCompose, args: argparse.Namespace) -> None
     await asyncio.gather(*tasks)
 
 
+def _normalize_service_networks(service: dict[str, Any], default_net: str | None) -> None:
+    """Inject default network and normalize network formats for config output."""
+    if "networks" not in service and "network_mode" not in service and default_net:
+        service["networks"] = {default_net: None}
+    if "networks" in service:
+        networks = service["networks"]
+        if is_list(networks):
+            service["networks"] = {net: None for net in networks}
+        elif isinstance(networks, dict):
+            service["networks"] = {net: None if val == {} else val for net, val in networks.items()}
+
+
+def _get_used_networks(services: dict[str, Any], default_net: str | None) -> set[str]:
+    """Return the set of network names actually referenced by services."""
+    used_networks: set[str] = set()
+    for service in services.values():
+        if "network_mode" in service:
+            continue
+        srv_nets = service.get("networks")
+        if srv_nets:
+            if isinstance(srv_nets, dict):
+                used_networks.update(srv_nets.keys())
+            else:
+                used_networks.update(norm_as_list(srv_nets))
+        elif default_net:
+            used_networks.add(default_net)
+    return used_networks
+
+
+def _resolve_network_name(compose: PodmanCompose, net_name: str, net_desc: dict[str, Any]) -> str:
+    """Return the effective network name for config output."""
+    external_val = net_desc.get("external")
+    if isinstance(external_val, dict):
+        return external_val.get("name", net_name)
+    if external_val:
+        return net_name
+    return default_network_name_for_project(compose, net_name, False)
+
+
+def build_compose_config(compose: PodmanCompose) -> dict[str, Any]:
+    """
+    Build the effective compose configuration for the `config` command.
+
+    This takes the merged compose configuration and applies runtime-resolved values:
+    - Default network injection for services without explicit networks
+    - Normalized network formats (list -> dict, empty dict -> None)
+    - Resolved network names (project-prefixed for created networks,
+      original name or custom external name for external networks)
+    """
+    config = yaml.safe_load(compose.merged_yaml)
+    if not isinstance(config, dict):
+        config = {}
+
+    services = {}
+    for name, service in compose.services.items():
+        services[name] = compose.original_configuration(service)
+        _normalize_service_networks(services[name], compose.default_net)
+
+    # Reconstruct output with services first, then all other original keys,
+    # so that custom top-level keys (configs, x-*, name, etc.) are preserved.
+    result: dict[str, Any] = {"services": services}
+    for key, value in config.items():
+        if key not in ("services", "networks"):
+            result[key] = value
+
+    if compose.networks:
+        used_networks = _get_used_networks(compose.services, compose.default_net)
+        config_networks = {}
+        for net_name, net_desc in compose.networks.items():
+            if net_name in used_networks:
+                config_networks[net_name] = net_desc or {}
+                if "name" not in config_networks[net_name]:
+                    config_networks[net_name]["name"] = _resolve_network_name(
+                        compose, net_name, config_networks[net_name]
+                    )
+        if config_networks:
+            result["networks"] = config_networks
+
+    return result
+
+
 @cmd_run(podman_compose, "config", "displays the compose file")
 async def compose_config(compose: PodmanCompose, args: argparse.Namespace) -> None:
     if args.services:
@@ -4909,7 +5185,7 @@ async def compose_config(compose: PodmanCompose, args: argparse.Namespace) -> No
                 print(service)
         return
     if not args.quiet:
-        print(compose.merged_yaml)
+        print(yaml.safe_dump(build_compose_config(compose), sort_keys=False))
 
 
 @cmd_run(podman_compose, "port", "Prints the public port for a port binding.")
@@ -5194,6 +5470,29 @@ def compose_down_parse(parser: argparse.ArgumentParser) -> None:
         choices=["local", "all"],
         help="Remove images used by services. `local` remove only images that don't have a "
         "custom tag. (`local` or `all`)",
+    )
+
+
+@cmd_parse(podman_compose, "rm")
+def compose_rm_parse(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "-s",
+        "--stop",
+        action="store_true",
+        help="Stop the containers, if required, before removing.",
+    )
+    parser.add_argument(
+        "-f",
+        "--force",
+        action="store_true",
+        help="Force removal of running or unusable containers. podman-compose has no "
+        "interactive prompts so behaves differently than docker-compose here.",
+    )
+    parser.add_argument(
+        "-v",
+        "--volumes",
+        action="store_true",
+        help="Remove any anonymous volumes attached to containers.",
     )
 
 
@@ -5493,7 +5792,7 @@ def compose_build_up_parse(parser: argparse.ArgumentParser) -> None:
     )
 
 
-@cmd_parse(podman_compose, ["build", "up", "down", "start", "stop", "restart"])
+@cmd_parse(podman_compose, ["build", "up", "down", "start", "stop", "restart", "rm"])
 def compose_build_parse(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "services",
