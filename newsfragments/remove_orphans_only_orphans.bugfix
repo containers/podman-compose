@@ -1,0 +1,1 @@
+Fixed `--remove-orphans` to remove only orphaned containers instead of all containers of the project.
