@@ -1,0 +1,1 @@
+Leading `_` and `-` are now stripped from project names derived from the directory name or the `name` element.
