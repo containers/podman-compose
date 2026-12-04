@@ -1882,6 +1882,7 @@ class ExistingContainer:
     id: str
     service_name: str
     config_hash: str
+    image: str
     image_id: str
     exited: bool
     state: str
@@ -2131,6 +2132,7 @@ class Podman:
                     or c.get("Labels", {}).get("com.docker.compose.service", "")
                 ),
                 config_hash=c.get("Labels", {}).get("io.podman.compose.config-hash", ""),
+                image=c.get("Image", ""),
                 image_id=c.get("ImageID", ""),
                 exited=c.get("Exited", False),
                 state=c.get("State", ""),
@@ -2573,6 +2575,7 @@ class PodmanCompose:
         self.container_by_name: dict[str, Any]
         self.services: dict[str, Any]
         self.all_services: set[Any] = set()
+        self.defined_service_names: set[str] = set()
         self.prefer_volume_over_mount = True
         self.x_podman: dict[PodmanCompose.XPodmanSettingKey, Any] = {}
         self.merged_yaml: Any
@@ -3025,6 +3028,7 @@ class PodmanCompose:
         merged_services = compose.get("services")
         if merged_services is not None:
             validate_service_definitions(merged_services)
+        self.defined_service_names = set(compose.get("services") or {})
         resolved_services = self._resolve_profiles(
             compose.get("services") or {}, target, requested_profiles
         )
@@ -4457,10 +4461,19 @@ async def compose_up(compose: PodmanCompose, args: argparse.Namespace) -> int | 
         if teardown_needed:
             log.info("tearing down existing containers: ...")
             down_args = argparse.Namespace(
-                **dict(args.__dict__, volumes=False, rmi=None, services=recreate_services)
+                **dict(
+                    args.__dict__,
+                    volumes=False,
+                    rmi=None,
+                    remove_orphans=False,
+                    services=recreate_services,
+                )
             )
             await compose.commands["down"](compose, down_args)
             log.info("tearing down existing containers: done\n\n")
+
+    if args.remove_orphans:
+        await remove_orphan_containers(compose, existing_containers.values(), args.timeout)
 
     await create_pods(compose)
 
@@ -4580,7 +4593,9 @@ async def compose_up(compose: PodmanCompose, args: argparse.Namespace) -> int | 
         log.info("Caught SIGINT or Ctrl+C, shutting down...")
         try:
             log.info("Shutting down gracefully, please wait...")
-            down_args = argparse.Namespace(**dict(args.__dict__, volumes=False, rmi=None))
+            down_args = argparse.Namespace(
+                **dict(args.__dict__, volumes=False, rmi=None, remove_orphans=False)
+            )
             await compose.commands["down"](compose, down_args)
         except Exception as e:
             log.error("Error during shutdown: %s", e)
@@ -4691,6 +4706,36 @@ def get_volume_names(compose: PodmanCompose, cnt: dict) -> list[str]:
     return ls
 
 
+def is_one_off_container(
+    compose: PodmanCompose, container: ExistingContainer, excluded: set[str]
+) -> bool:
+    return (
+        container.service_name in compose.services
+        and container.service_name not in excluded
+        and container.name not in compose.container_by_name
+    )
+
+
+async def remove_orphan_containers(
+    compose: PodmanCompose,
+    existing_containers: Iterable[ExistingContainer],
+    timeout: int | None,
+    one_off_excluded: set[str] | None = None,
+) -> set[str]:
+    # `down --remove-orphans` also removes one-off (`run`) containers; `up` keeps them
+    orphans = [
+        c
+        for c in existing_containers
+        if c.service_name not in compose.defined_service_names
+        or (one_off_excluded is not None and is_one_off_container(compose, c, one_off_excluded))
+    ]
+    stop_args = ["-t", str(timeout)] if timeout is not None else []
+    await asyncio.gather(*(compose.podman.run([], "stop", [*stop_args, c.name]) for c in orphans))
+    for c in orphans:
+        await compose.podman.run([], "rm", [c.name])
+    return {c.image for c in orphans}
+
+
 @cmd_run(podman_compose, "down", "tear down entire stack")
 async def compose_down(compose: PodmanCompose, args: argparse.Namespace) -> None:
     excluded = get_excluded(compose, args, DependField.DEPENDENTS)
@@ -4722,29 +4767,11 @@ async def compose_down(compose: PodmanCompose, args: argparse.Namespace) -> None
 
     orphaned_images = set()
     if args.remove_orphans:
-        orphaned_containers = (
-            (
-                await compose.podman.output(
-                    [],
-                    "ps",
-                    [
-                        "--filter",
-                        f"label=io.podman.compose.project={compose.project_name}",
-                        "-a",
-                        "--format",
-                        "{{ .Image }} {{ .Names }}",
-                    ],
-                )
-            )
-            .decode("utf-8")
-            .splitlines()
+        assert compose.project_name is not None
+        existing_containers = await compose.podman.existing_containers(compose.project_name)
+        orphaned_images = await remove_orphan_containers(
+            compose, existing_containers.values(), timeout_global, one_off_excluded=excluded
         )
-        orphaned_images = {item.split()[0] for item in orphaned_containers}
-        names = {item.split()[1] for item in orphaned_containers}
-        for name in names:
-            await compose.podman.run([], "stop", [*podman_args, name])
-        for name in names:
-            await compose.podman.run([], "rm", [name])
     if args.volumes:
         vol_names_to_keep = set()
         for cnt in containers:
@@ -4836,7 +4863,7 @@ async def compose_run(compose: PodmanCompose, args: argparse.Namespace) -> None:
                 no_cache=False,
                 build_arg=[],
                 parallel=1,
-                remove_orphans=True,
+                remove_orphans=False,
                 wait=False,
                 no_attach=[],
             )
