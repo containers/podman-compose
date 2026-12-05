@@ -2495,9 +2495,22 @@ def resolve_extends(
 
 
 def dotenv_to_dict(dotenv_path: str) -> dict[str, str | None]:
-    if not os.path.isfile(dotenv_path):
+    """Read an env file and return its variables as a dictionary.
+
+    Any path that exists and is not a directory is read. This means a named
+    pipe (FIFO) from a secret manager works too. A missing path or a directory
+    gives an empty dictionary.
+
+    The file is opened here and given to python-dotenv as a stream. Before
+    version 1.2.1, python-dotenv ignored a path that is not a regular file.
+
+    Args:
+        dotenv_path: The path to the env file.
+    """
+    if not os.path.exists(dotenv_path) or os.path.isdir(dotenv_path):
         return {}
-    return dotenv_values(dotenv_path)
+    with open(dotenv_path, encoding="utf-8") as f:
+        return dotenv_values(stream=f)
 
 
 COMPOSE_DEFAULT_LS = [
