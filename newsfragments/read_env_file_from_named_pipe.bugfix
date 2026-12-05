@@ -1,0 +1,1 @@
+Read ``.env`` and other env files when they are named pipes (FIFOs), for example from a secret manager. Before, podman-compose ignored them without a warning.
