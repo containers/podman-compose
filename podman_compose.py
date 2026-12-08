@@ -1221,6 +1221,11 @@ def get_network_create_args(net_desc: dict[str, Any], proj_name: str, net_name: 
         args.extend(("--driver", driver))
     driver_opts = net_desc.get("driver_opts", {})
     for key, value in driver_opts.items():
+        # podman always creates ipvlan interfaces in bridge mode and rejects ipvlan_flag
+        if driver == "ipvlan" and key == "ipvlan_flag" and value == "bridge":
+            continue
+        if key == f"{driver}_mode" and driver in ("ipvlan", "macvlan"):
+            key = "mode"
         args.extend(("--opt", f"{key}={value}"))
     ipam = net_desc.get("ipam", {})
     ipam_driver = ipam.get("driver")
