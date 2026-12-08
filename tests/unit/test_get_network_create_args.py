@@ -70,6 +70,39 @@ class TestGetNetworkCreateArgs(unittest.TestCase):
         args = get_network_create_args(net_desc, proj_name, net_name)
         self.assertEqual(args, expected_args)
 
+    def test_ipvlan_macvlan_mode_translated(self) -> None:
+        for driver, opts, expected_opts in [
+            ("ipvlan", {"parent": "eth0", "ipvlan_mode": "l3"}, ["parent=eth0", "mode=l3"]),
+            ("ipvlan", {"mode": "l2"}, ["mode=l2"]),
+            ("ipvlan", {"ipvlan_mode": "l2", "ipvlan_flag": "bridge"}, ["mode=l2"]),
+            (
+                "ipvlan",
+                {"ipvlan_mode": "l2", "ipvlan_flag": "private"},
+                ["mode=l2", "ipvlan_flag=private"],
+            ),
+            ("macvlan", {"macvlan_mode": "bridge"}, ["mode=bridge"]),
+            ("macvlan", {"ipvlan_mode": "l2"}, ["ipvlan_mode=l2"]),
+            ("bridge", {"macvlan_mode": "bridge"}, ["macvlan_mode=bridge"]),
+        ]:
+            with self.subTest(driver=driver, opts=opts):
+                net_desc = self.get_minimal_net_desc()
+                net_desc["driver"] = driver
+                net_desc["driver_opts"] = opts
+                args = get_network_create_args(net_desc, "test_project", "test_network")
+                expected_args = [
+                    "create",
+                    "--label",
+                    "io.podman.compose.project=test_project",
+                    "--label",
+                    "com.docker.compose.project=test_project",
+                    "--driver",
+                    driver,
+                ]
+                for opt in expected_opts:
+                    expected_args.extend(["--opt", opt])
+                expected_args.append("test_network")
+                self.assertEqual(args, expected_args)
+
     def test_ipam_driver_default(self) -> None:
         net_desc = self.get_minimal_net_desc()
         net_desc["ipam"] = {

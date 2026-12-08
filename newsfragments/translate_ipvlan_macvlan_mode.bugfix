@@ -1,0 +1,1 @@
+Fixed `ipvlan_mode` and `macvlan_mode` network `driver_opts` being rejected by podman; they are now passed to podman as `mode`. `ipvlan_flag: bridge` is now accepted, as it matches podman's default.
