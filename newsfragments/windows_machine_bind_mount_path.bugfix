@@ -1,0 +1,1 @@
+Fixed bind mount and secret file paths starting with `/` getting a drive letter prefix on Windows; they are now passed to podman machine unchanged, as in docker compose.

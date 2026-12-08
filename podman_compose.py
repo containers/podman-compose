@@ -160,6 +160,18 @@ def strverscmp_lt(a: str, b: str) -> bool:
     return a_ls < b_ls
 
 
+def is_podman_machine_path(path: str) -> bool:
+    # On Windows, a path like /mnt/e/data has no drive letter: it is a path inside
+    # the podman machine and must be passed to podman as is.
+    return os.name == "nt" and path.startswith("/") and not path.startswith("//")
+
+
+def resolve_bind_source(basedir: str, src: str) -> str:
+    if is_podman_machine_path(src):
+        return src
+    return os.path.abspath(os.path.join(basedir, os.path.expanduser(src)))
+
+
 def parse_short_mount(mount_str: str, basedir: str) -> dict[str, Any]:
     mount_a = mount_str.split(":")
     mount_opt_dict: dict[str, Any] = {}
@@ -188,7 +200,7 @@ def parse_short_mount(mount_str: str, basedir: str) -> dict[str, Any]:
         # - ~/configs:/etc/configs/:ro
         mount_type = "bind"
         if os.name != 'nt' or (os.name == 'nt' and ".sock" not in mount_src):
-            mount_src = os.path.abspath(os.path.join(basedir, os.path.expanduser(mount_src)))
+            mount_src = resolve_bind_source(basedir, mount_src)
     else:
         # Named volume
         # - datavolume:/var/lib/mysql
@@ -673,9 +685,10 @@ async def assert_volume(compose: PodmanCompose, mount_dict: dict[str, Any]) -> N
     vol = mount_dict.get("_vol")
     if mount_dict["type"] == "bind":
         basedir = os.path.realpath(compose.dirname)
-        mount_src = mount_dict["source"]
-        mount_src = os.path.abspath(os.path.join(basedir, os.path.expanduser(mount_src)))
-        if not os.path.exists(mount_src):
+        mount_src = resolve_bind_source(basedir, mount_dict["source"])
+        # A podman machine path can't be checked from the Windows host;
+        # podman reports it if it is missing.
+        if not is_podman_machine_path(mount_src) and not os.path.exists(mount_src):
             bind_opts = mount_dict.get("bind", {})
             if "create_host_path" in bind_opts and not bind_opts["create_host_path"]:
                 raise ValueError(
@@ -968,7 +981,8 @@ def get_secret_args(
     if source_file:
         # assemble path for source file first, because we need it for all cases
         basedir = compose.dirname
-        source_file = os.path.realpath(os.path.join(basedir, os.path.expanduser(source_file)))
+        if not is_podman_machine_path(source_file):
+            source_file = os.path.realpath(os.path.join(basedir, os.path.expanduser(source_file)))
 
         if podman_is_building:
             # pass file secrets to "podman build" with param --secret
@@ -2313,16 +2327,12 @@ def normalize_service_final(service: dict[str, Any], project_dir: str) -> dict[s
             if isinstance(v, str):  # short form volume source:target:options
                 mount_a = v.split(":")
                 if mount_a and dir_re.match(mount_a[0]):
-                    mount_a[0] = os.path.abspath(
-                        os.path.join(project_dir, os.path.expanduser(mount_a[0]))
-                    )
+                    mount_a[0] = resolve_bind_source(project_dir, mount_a[0])
                     v = ":".join(mount_a)
             elif isinstance(v, dict):  # long form
                 source = v.get("source")
                 if isinstance(source, str) and dir_re.match(source):
-                    v["source"] = os.path.abspath(
-                        os.path.join(project_dir, os.path.expanduser(source))
-                    )
+                    v["source"] = resolve_bind_source(project_dir, source)
             new_volumes.append(v)
         service["volumes"] = new_volumes
     return service
