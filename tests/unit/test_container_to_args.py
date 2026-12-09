@@ -908,6 +908,67 @@ class TestContainerToArgs(unittest.IsolatedAsyncioTestCase):
             await container_to_args(c, cnt)
 
     @parameterized.expand([
+        (
+            "bind_source",
+            {"type": "bind", "source": "./dir:with:colon", "target": "/mnt"},
+            "--mount",
+            f"type=bind,source={get_test_file_path('./test_dirname/dir:with:colon')},"
+            "destination=/mnt",
+        ),
+        (
+            "bind_target",
+            {"type": "bind", "source": "./dir", "target": "/mnt:x"},
+            "--mount",
+            f"type=bind,source={get_test_file_path('./test_dirname/dir')},destination=/mnt:x",
+        ),
+        (
+            "bind_source_colon_and_comma",
+            {"type": "bind", "source": "./a:b,c", "target": "/mnt"},
+            "--mount",
+            f'type=bind,"source={get_test_file_path("./test_dirname/a:b,c")}",destination=/mnt',
+        ),
+        (
+            "tmpfs_target",
+            {"type": "tmpfs", "target": "/mnt:x"},
+            "--mount",
+            "type=tmpfs,destination=/mnt:x",
+        ),
+        (
+            "bind_no_colon",
+            {"type": "bind", "source": "./dir", "target": "/mnt"},
+            "-v",
+            f"{get_test_file_path('./test_dirname/dir')}:/mnt",
+        ),
+    ])
+    async def test_volumes_path_with_colon(
+        self, test_name: str, volume: dict, expected_flag: str, expected_value: str
+    ) -> None:
+        c = create_compose_mock()
+        c.prefer_volume_over_mount = True
+        cnt = get_minimal_container()
+        cnt["_service"] = cnt["service_name"]
+        cnt["volumes"] = [volume]
+        source = volume.get("source")
+        if source:
+            self.addCleanup(
+                shutil.rmtree, get_test_file_path(f"./test_dirname/{source}"), ignore_errors=True
+            )
+
+        args = await container_to_args(c, cnt)
+
+        self.assertEqual(
+            args,
+            [
+                "--name=project_name_service_name1",
+                "-d",
+                expected_flag,
+                expected_value,
+                "--network=bridge:alias=service_name",
+                "busybox",
+            ],
+        )
+
+    @parameterized.expand([
         ("not_compat", False, "test_project_name", "test_project_name_network1"),
         ("compat_no_dash", True, "test_project_name", "test_project_name_network1"),
         ("compat_dash", True, "test_project-name", "test_projectname_network1"),

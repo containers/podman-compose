@@ -726,6 +726,13 @@ async def assert_volume(compose: PodmanCompose, mount_dict: dict[str, Any]) -> N
         await compose.podman.output([], "volume", ["inspect", vol_name])
 
 
+def csv_field(field: str) -> str:
+    # podman parses --mount as CSV, so a field with "," or '"' must be quoted.
+    if "," in field or '"' in field:
+        return '"' + field.replace('"', '""') + '"'
+    return field
+
+
 def mount_desc_to_mount_args(mount_desc: dict[str, Any]) -> str:
     mount_type: str | None = mount_desc.get("type")
     assert mount_type is not None
@@ -759,19 +766,21 @@ def mount_desc_to_mount_args(mount_desc: dict[str, Any]) -> str:
     if mount_type in ["volume", "image"] and mount_desc.get(mount_type):
         subpath = mount_desc.get(mount_type, {}).get("subpath")
         if subpath is not None:
-            opts.append(f"subpath={subpath}")
+            opts.append(csv_field(f"subpath={subpath}"))
 
     opts_str = ",".join(opts)
+    src = csv_field(f"source={source}")
+    dst = csv_field(f"destination={target}")
     if mount_type == "bind":
-        return f"type=bind,source={source},destination={target},{opts_str}".rstrip(",")
+        return f"type=bind,{src},{dst},{opts_str}".rstrip(",")
     if mount_type == "glob":
-        return f"type=glob,source={source},destination={target},{opts_str}".rstrip(",")
+        return f"type=glob,{src},{dst},{opts_str}".rstrip(",")
     if mount_type == "volume":
-        return f"type=volume,source={source},destination={target},{opts_str}".rstrip(",")
+        return f"type=volume,{src},{dst},{opts_str}".rstrip(",")
     if mount_type == "tmpfs":
-        return f"type=tmpfs,destination={target},{opts_str}".rstrip(",")
+        return f"type=tmpfs,{dst},{opts_str}".rstrip(",")
     if mount_type == "image":
-        return f"type=image,source={source},destination={target},{opts_str}".rstrip(",")
+        return f"type=image,{src},{dst},{opts_str}".rstrip(",")
     raise ValueError("unknown mount type:" + mount_type)
 
 
@@ -852,6 +861,12 @@ def get_mnt_dict(
     return fix_mount_dict(compose, volume, srv_name)
 
 
+def mount_paths_contain_colon(mount_desc: dict[str, Any]) -> bool:
+    # The drive letter colon of a Windows path (C:\...) is handled by -v.
+    _, source = os.path.splitdrive(mount_desc.get("source") or "")
+    return ":" in source or ":" in mount_desc["target"]
+
+
 async def get_mount_args(
     compose: PodmanCompose, cnt: dict[str, Any], volume: str | dict[str, Any]
 ) -> list[str]:
@@ -861,10 +876,15 @@ async def get_mount_args(
     # By default, mount using -v is actually preferred over --mount.
     # In some case, options can only be set using --mount.
     # --mount is forced for type set in mount_over_volume_needed var.
+    # -v and --tmpfs split on ":", so paths containing ":" also need --mount.
     #
     mount_over_volume_needed = {"image", "glob", "volume"}
     await assert_volume(compose, volume)
-    if compose.prefer_volume_over_mount and mount_type not in mount_over_volume_needed:
+    if (
+        compose.prefer_volume_over_mount
+        and mount_type not in mount_over_volume_needed
+        and not mount_paths_contain_colon(volume)
+    ):
         if mount_type == "tmpfs":
             # TODO: --tmpfs /tmp:rw,size=787448k,mode=1777
             args = volume["target"]
