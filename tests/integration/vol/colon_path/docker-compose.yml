@@ -1,0 +1,8 @@
+services:
+  app:
+    image: nopush/podman-compose-test
+    command: ["/bin/busybox", "cat", "/data:x/f.txt"]
+    volumes:
+      - type: bind
+        source: ${COLON_PATH_SOURCE}
+        target: /data:x
