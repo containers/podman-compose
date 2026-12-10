@@ -665,6 +665,15 @@ def try_parse_bool(value: Any) -> bool | None:
     return None
 
 
+def is_true(value: Any) -> bool:
+    """
+    Reads a boolean service option. Interpolation turns `${VAR:-false}` into the string "false",
+    which is truthy, so a recognized boolean string is parsed. Anything else keeps its truthiness.
+    """
+    parsed = try_parse_bool(value)
+    return bool(value) if parsed is None else parsed
+
+
 async def assert_volume(compose: PodmanCompose, mount_dict: dict[str, Any]) -> None:
     """
     inspect volume to get directory
@@ -1469,7 +1478,7 @@ async def container_to_args(
     ann = norm_as_list(cnt.get("annotations"))
     for a in ann:
         podman_args.extend(["--annotation", a])
-    if cnt.get("read_only"):
+    if is_true(cnt.get("read_only")):
         podman_args.append("--read-only")
     if cnt.get("http_proxy") is False:
         podman_args.append("--http-proxy=false")
@@ -1566,7 +1575,7 @@ async def container_to_args(
         podman_args.extend(["--hostname", cnt["hostname"]])
     if cnt.get("shm_size"):
         podman_args.extend(["--shm-size", str(cnt["shm_size"])])
-    if cnt.get("stdin_open"):
+    if is_true(cnt.get("stdin_open")):
         podman_args.append("-i")
     if cnt.get("stop_signal"):
         podman_args.extend(["--stop-signal", cnt["stop_signal"]])
@@ -1587,9 +1596,9 @@ async def container_to_args(
         else:
             raise TypeError("sysctls should be either dict or list")
 
-    if cnt.get("tty"):
+    if is_true(cnt.get("tty")):
         podman_args.append("--tty")
-    if cnt.get("privileged"):
+    if is_true(cnt.get("privileged")):
         podman_args.append("--privileged")
     if cnt.get("pid"):
         podman_args.extend(["--pid", cnt["pid"]])
@@ -1601,7 +1610,7 @@ async def container_to_args(
     container_to_ulimit_args(cnt, podman_args)
     container_to_res_args(cnt, podman_args)
     # currently podman shipped by fedora does not package this
-    if cnt.get("init"):
+    if is_true(cnt.get("init")):
         podman_args.append("--init")
     if cnt.get("init-path"):
         podman_args.extend(["--init-path", cnt["init-path"]])

@@ -1,0 +1,1 @@
+Fixed `privileged`, `tty`, `init`, `read_only` and `stdin_open` being turned on when their value is an interpolated string such as `${VAR:-false}`.

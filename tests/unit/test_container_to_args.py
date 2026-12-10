@@ -70,6 +70,30 @@ class TestContainerToArgs(unittest.IsolatedAsyncioTestCase):
         ):
             await container_to_args(c, cnt)
 
+    @parameterized.expand([
+        ("read_only", "--read-only"),
+        ("stdin_open", "-i"),
+        ("tty", "--tty"),
+        ("privileged", "--privileged"),
+        ("init", "--init"),
+    ])
+    async def test_boolean_options_from_interpolated_strings(self, key: str, flag: str) -> None:
+        c = create_compose_mock()
+        # `${VAR:-false}` reaches container_to_args as a string.
+        for value, expected in [
+            ("false", False),
+            ("False", False),
+            ("0", False),
+            (False, False),
+            ("true", True),
+            ("1", True),
+            (True, True),
+        ]:
+            cnt = get_minimal_container()
+            cnt[key] = value
+            args = await container_to_args(c, cnt)
+            self.assertEqual(flag in args, expected, f"{key}={value!r}")
+
     async def test_minimal(self) -> None:
         c = create_compose_mock()
 
