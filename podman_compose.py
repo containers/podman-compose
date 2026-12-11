@@ -3877,6 +3877,16 @@ async def build_one(compose: PodmanCompose, args: argparse.Namespace, cnt: dict)
     return status
 
 
+def normalize_build_key(value: Any) -> Any:
+    # YAML allows non-string keys (e.g. `1:` in labels), which can't be sorted together with
+    # string keys
+    if isinstance(value, dict):
+        return {str(k): normalize_build_key(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [normalize_build_key(v) for v in value]
+    return value
+
+
 @cmd_run(podman_compose, "build", "build stack images")
 async def compose_build(compose: PodmanCompose, args: argparse.Namespace) -> int:
     pending_builds: dict[str, list[Any]] = {}
@@ -3898,6 +3908,21 @@ async def compose_build(compose: PodmanCompose, args: argparse.Namespace) -> int
         for cnt in compose.containers:
             _add_build(cnt)
 
+    scheduled_builds: set[str] = set()
+
+    def _is_duplicate_build(cnt: dict[str, Any]) -> bool:
+        if "build" not in cnt:
+            return False
+        key = json.dumps(
+            normalize_build_key([cnt.get("image"), cnt.get("platform"), cnt["build"]]),
+            sort_keys=True,
+            default=str,
+        )
+        if key in scheduled_builds:
+            return True
+        scheduled_builds.add(key)
+        return False
+
     # Continue building until there are no more pending tasks
     while pending_builds:
         # Find the tasks that are not waiting for any dependencies
@@ -3909,12 +3934,14 @@ async def compose_build(compose: PodmanCompose, args: argparse.Namespace) -> int
             # Check if the task depends on any pending builds
             if set(build_deps).isdisjoint(pending_builds):
                 for c in containers:
+                    if _is_duplicate_build(c):
+                        continue
                     current_builds.append(asyncio.create_task(build_one(compose, args, c)))
                 currently_built_services.append(service_name)
 
         # This should not happen because we check for circular references during the compose
         # file parsing. But just in case...
-        if not current_builds:
+        if not currently_built_services:
             log.error("Found no buildable services due to additional_context dependencies")
             return 1
 

@@ -1,0 +1,1 @@
+Fixed `build` (and `up`/`run`, which build missing images) building the same image several times when multiple services share the same `image` and `build` configuration.

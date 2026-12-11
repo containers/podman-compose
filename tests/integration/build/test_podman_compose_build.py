@@ -17,13 +17,20 @@ def compose_yaml_path():
 class TestComposeBuild(unittest.TestCase, RunSubprocessMixin):
     def test_build(self):
         try:
-            self.run_subprocess_assert_returncode([
+            output, _ = self.run_subprocess_assert_returncode([
                 podman_compose_path(),
                 "-f",
                 compose_yaml_path(),
                 "build",
                 "--no-cache",
             ])
+            # web1 and web1_shared_image share the same image and build, so it is built once
+            commits = [
+                line
+                for line in output.decode().splitlines()
+                if line.endswith("COMMIT my-busybox-httpd")
+            ]
+            self.assertEqual(len(commits), 1)
 
             self.run_subprocess_assert_returncode([
                 podman_compose_path(),

@@ -5,6 +5,9 @@ services:
       image: my-busybox-httpd
       ports:
       - 8080:80
+    web1_shared_image:
+      build: ./context
+      image: my-busybox-httpd
     web2:
       build:
         context: ./context
