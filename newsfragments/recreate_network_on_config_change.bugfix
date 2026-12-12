@@ -1,0 +1,1 @@
+Recreate a network when its configuration changed in the compose file, and recreate the containers that use it instead of keeping the old network settings.
