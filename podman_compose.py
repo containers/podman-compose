@@ -1819,6 +1819,8 @@ def flat_deps(services: dict[str, Any], with_extends: bool = False) -> None:
         # parse dependencies for each service
         deps: set[ServiceDependency] = set()
         srv["_deps"] = deps
+        # dependents are recalculated below, so drop any left from an earlier call
+        srv.pop(DependField.DEPENDENTS, None)
         # TODO: manage properly the dependencies coming from base services when extended
         if with_extends:
             ext = srv.get("extends", {}).get("service")
@@ -2490,6 +2492,8 @@ def resolve_extends(
                 del from_service["extends"]
             except KeyError:
                 pass
+            # computed fields of the base service must not be merged into the extending one
+            from_service.pop(DependField.DEPENDENTS, None)
         new_service = rec_merge({}, from_service, service)
         services[name] = new_service
 

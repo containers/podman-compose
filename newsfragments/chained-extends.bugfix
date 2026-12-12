@@ -1,0 +1,1 @@
+Fixed a crash when a service extends a service that itself extends another one, and stopped `extends` from adding the extending service to the base service's dependents.
