@@ -79,3 +79,30 @@ class TestComposeDownBehavior(unittest.TestCase, RunSubprocessMixin):
                 "-t",
                 "0",
             ])
+
+    def test_compose_down_keeps_stopped_containers_of_other_compose_file(self) -> None:
+        # Two compose files that resolve to the same project name share one pod.
+        # Tearing down one of them must not remove the other one's stopped containers.
+        project = ["-p", "compose_down_shared"]
+        other_cmd = [podman_compose_path(), *project, "-f", compose_yaml_path("other")]
+        default_cmd = [podman_compose_path(), *project, "-f", compose_yaml_path("default")]
+        try:
+            self.run_subprocess_assert_returncode([*other_cmd, "up", "-d"])
+            self.run_subprocess_assert_returncode([*other_cmd, "stop", "-t", "0"])
+            self.run_subprocess_assert_returncode([*default_cmd, "up", "-d"])
+
+            self.run_subprocess_assert_returncode([*default_cmd, "down", "-t", "0"])
+
+            out, _ = self.run_subprocess_assert_returncode([
+                "podman",
+                "ps",
+                "-a",
+                "--filter",
+                "label=io.podman.compose.project=compose_down_shared",
+                "--format",
+                "{{.Names}}",
+            ])
+            self.assertEqual(out.decode("utf-8").split(), ["compose_down_shared_other_1"])
+        finally:
+            self.run_subprocess_assert_returncode([*default_cmd, "down", "-t", "0"])
+            self.run_subprocess_assert_returncode([*other_cmd, "down", "-t", "0"])

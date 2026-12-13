@@ -1,0 +1,1 @@
+Fixed `down` (and `up` when it recreates containers) removing stopped containers of other compose files that share the same project name. The pod is now kept, with a warning, while it holds containers this compose file does not define.
