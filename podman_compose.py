@@ -2650,7 +2650,7 @@ class PodmanCompose:
             log.info("using podman version: %s", self.podman_version)
         cmd_name = args.command
         compose_required = cmd_name != "version" and (
-            cmd_name != "systemd" or args.action != "create-unit"
+            cmd_name != "systemd" or args.action not in ("create-unit", "list", "ls")
         )
         if compose_required:
             self._parse_compose_file()
