@@ -3574,9 +3574,11 @@ async def compose_systemd(compose: PodmanCompose, args: argparse.Namespace) -> N
     """
     create systemd unit file and register its compose stacks
 
-    When first installed type `sudo podman-compose systemd -a create-unit`
-    later you can add a compose stack by running `podman-compose systemd -a register`
-    then you can start/stop your stack with `systemctl --user start podman-compose@<PROJ>`
+    Install the template unit once with
+    `podman-compose systemd -a create-unit > ~/.config/systemd/user/podman-compose@.service`
+    and `systemctl --user daemon-reload`, register a project by running
+    `podman-compose systemd -a register` in its directory, then start it with
+    `systemctl --user enable --now 'podman-compose@<PROJ>'`
     """
     stacks_dir = ".config/containers/compose/projects"
     if args.action == "register":
@@ -3589,7 +3591,6 @@ async def compose_systemd(compose: PodmanCompose, args: argparse.Namespace) -> N
                 if k.startswith("COMPOSE_") or k.startswith("PODMAN_"):
                     f.write(f"{k}={v}\n")
         log.debug("writing [%s]: done.", fn)
-        log.info("\n\ncreating the pod without starting it: ...\n\n")
         username = getpass.getuser()
         print(
             f"""
@@ -5677,7 +5678,11 @@ def compose_systemd_parse(parser: argparse.ArgumentParser) -> None:
         "--action",
         choices=["register", "unregister", "create-unit", "list", "ls"],
         default="register",
-        help="create systemd unit file or register compose stack to it",
+        help="create-unit: install the podman-compose@.service template unit to "
+        "/etc/systemd/user (prints it if not writable); "
+        "register: register the project to be run by that unit (default); "
+        "unregister: remove the project's registration; "
+        "list (or ls): list registered projects",
     )
 
 
