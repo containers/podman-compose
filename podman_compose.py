@@ -4691,6 +4691,36 @@ def get_volume_names(compose: PodmanCompose, cnt: dict) -> list[str]:
     return ls
 
 
+async def get_foreign_pod_containers(compose: PodmanCompose, pod_name: str) -> set[str] | None:
+    """Return the containers in pod_name that this compose file does not define.
+
+    `podman pod rm` removes every stopped container in the pod, so the pod must not be
+    removed while it holds containers that belong to someone else, e.g. another compose
+    file that resolved to the same project name. Infra containers are ignored, since
+    removing the pod is what removes them. Returns None if the pod could not be inspected.
+    """
+    try:
+        output = await compose.podman.output(
+            [],
+            "ps",
+            ["-a", "--filter", f"pod={pod_name}", "--format", "{{.Names}} {{.IsInfra}}"],
+        )
+    except subprocess.CalledProcessError as e:
+        log.warning("Failed to list containers of pod %s: %s", pod_name, e)
+        return None
+    foreign = set()
+    for line in output.decode("utf-8").splitlines():
+        parts = line.split()
+        if not parts:
+            continue
+        name = parts[0]
+        is_infra = len(parts) > 1 and parts[1] == "true"
+        if is_infra or name in compose.container_by_name:
+            continue
+        foreign.add(name)
+    return foreign
+
+
 @cmd_run(podman_compose, "down", "tear down entire stack")
 async def compose_down(compose: PodmanCompose, args: argparse.Namespace) -> None:
     excluded = get_excluded(compose, args, DependField.DEPENDENTS)
@@ -4771,6 +4801,21 @@ async def compose_down(compose: PodmanCompose, args: argparse.Namespace) -> None
     if excluded:
         return
     for pod in compose.pods:
+        foreign_containers = await get_foreign_pod_containers(compose, pod["name"])
+        if foreign_containers is None:
+            log.warning(
+                "Not removing pod %s: could not list the containers it holds",
+                pod["name"],
+            )
+            continue
+        if foreign_containers:
+            log.warning(
+                "Not removing pod %s: it holds containers that are not part of this "
+                "compose file: %s",
+                pod["name"],
+                ", ".join(sorted(foreign_containers)),
+            )
+            continue
         await compose.podman.run([], "pod", ["rm", pod["name"]])
     for network in await compose.podman.network_ls():
         await compose.podman.run([], "network", ["rm", network])
