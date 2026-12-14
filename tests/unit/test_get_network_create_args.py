@@ -1,6 +1,7 @@
 import unittest
 from typing import Any
 
+from podman_compose import get_network_config_hash
 from podman_compose import get_network_create_args
 
 
@@ -25,6 +26,8 @@ class TestGetNetworkCreateArgs(unittest.TestCase):
             f"io.podman.compose.project={proj_name}",
             "--label",
             f"com.docker.compose.project={proj_name}",
+            "--label",
+            f"io.podman.compose.network-config-hash={get_network_config_hash(net_desc)}",
             net_name,
         ]
         args = get_network_create_args(net_desc, proj_name, net_name)
@@ -41,6 +44,8 @@ class TestGetNetworkCreateArgs(unittest.TestCase):
             f"io.podman.compose.project={proj_name}",
             "--label",
             f"com.docker.compose.project={proj_name}",
+            "--label",
+            f"io.podman.compose.network-config-hash={get_network_config_hash(net_desc)}",
             "--ipv6",
             net_name,
         ]
@@ -59,6 +64,8 @@ class TestGetNetworkCreateArgs(unittest.TestCase):
             f"io.podman.compose.project={proj_name}",
             "--label",
             f"com.docker.compose.project={proj_name}",
+            "--label",
+            f"io.podman.compose.network-config-hash={get_network_config_hash(net_desc)}",
             "--driver",
             "bridge",
             "--opt",
@@ -90,6 +97,8 @@ class TestGetNetworkCreateArgs(unittest.TestCase):
             f"io.podman.compose.project={proj_name}",
             "--label",
             f"com.docker.compose.project={proj_name}",
+            "--label",
+            f"io.podman.compose.network-config-hash={get_network_config_hash(net_desc)}",
             "--subnet",
             "192.168.0.0/24",
             "--ip-range",
@@ -121,6 +130,8 @@ class TestGetNetworkCreateArgs(unittest.TestCase):
             f"io.podman.compose.project={proj_name}",
             "--label",
             f"com.docker.compose.project={proj_name}",
+            "--label",
+            f"io.podman.compose.network-config-hash={get_network_config_hash(net_desc)}",
             "--ipam-driver",
             "someipamdriver",
             "--subnet",
@@ -161,6 +172,8 @@ class TestGetNetworkCreateArgs(unittest.TestCase):
             "--label",
             f"com.docker.compose.project={proj_name}",
             "--label",
+            f"io.podman.compose.network-config-hash={get_network_config_hash(net_desc)}",
+            "--label",
             "label1",
             "--label",
             "label2",
@@ -196,6 +209,8 @@ class TestGetNetworkCreateArgs(unittest.TestCase):
             f"io.podman.compose.project={proj_name}",
             "--label",
             f"com.docker.compose.project={proj_name}",
+            "--label",
+            f"io.podman.compose.network-config-hash={get_network_config_hash(net_desc)}",
             "--disable-dns",
             net_name,
         ]
@@ -213,6 +228,8 @@ class TestGetNetworkCreateArgs(unittest.TestCase):
             f"io.podman.compose.project={proj_name}",
             "--label",
             f"com.docker.compose.project={proj_name}",
+            "--label",
+            f"io.podman.compose.network-config-hash={get_network_config_hash(net_desc)}",
             "--dns",
             "192.168.1.2",
             net_name,
@@ -231,6 +248,8 @@ class TestGetNetworkCreateArgs(unittest.TestCase):
             f"io.podman.compose.project={proj_name}",
             "--label",
             f"com.docker.compose.project={proj_name}",
+            "--label",
+            f"io.podman.compose.network-config-hash={get_network_config_hash(net_desc)}",
             "--dns",
             "192.168.1.2,192.168.1.3",
             net_name,
@@ -249,6 +268,8 @@ class TestGetNetworkCreateArgs(unittest.TestCase):
             f"io.podman.compose.project={proj_name}",
             "--label",
             f"com.docker.compose.project={proj_name}",
+            "--label",
+            f"io.podman.compose.network-config-hash={get_network_config_hash(net_desc)}",
             "--route",
             "192.168.1.0/24",
             net_name,
@@ -267,6 +288,8 @@ class TestGetNetworkCreateArgs(unittest.TestCase):
             f"io.podman.compose.project={proj_name}",
             "--label",
             f"com.docker.compose.project={proj_name}",
+            "--label",
+            f"io.podman.compose.network-config-hash={get_network_config_hash(net_desc)}",
             "--route",
             "192.168.1.0/24",
             "--route",

@@ -648,6 +648,22 @@ def default_network_name_for_project(compose: PodmanCompose, net: str, is_ext: A
     return compose.format_name(net)
 
 
+def get_network_name(compose: PodmanCompose, net: str) -> tuple[str, Any, dict[str, Any]]:
+    """Return the podman name, the external setting and the description of a compose network."""
+    net_desc = compose.networks.get(net) or {}
+    is_ext = net_desc.get("external")
+    ext_desc = is_ext if isinstance(is_ext, dict) else {}
+    default_net_name = default_network_name_for_project(compose, net, is_ext)
+    net_name = ext_desc.get("name") or net_desc.get("name") or default_net_name
+    return net_name, is_ext, net_desc
+
+
+def get_network_config_hash(net_desc: dict[str, Any]) -> str:
+    """Hash the compose network description to detect configuration changes."""
+    config_str = json.dumps(net_desc, sort_keys=True)
+    return hashlib.sha256(config_str.encode("utf-8")).hexdigest()
+
+
 def try_parse_bool(value: Any) -> bool | None:
     if isinstance(value, bool):
         return value
@@ -1209,6 +1225,8 @@ def get_network_create_args(net_desc: dict[str, Any], proj_name: str, net_name: 
         f"io.podman.compose.project={proj_name}",
         "--label",
         f"com.docker.compose.project={proj_name}",
+        "--label",
+        f"io.podman.compose.network-config-hash={get_network_config_hash(net_desc)}",
     ]
     # TODO: add more options here, like dns, ipv6, etc.
     labels = net_desc.get("labels", [])
@@ -1258,6 +1276,57 @@ def get_network_create_args(net_desc: dict[str, Any], proj_name: str, net_name: 
     return args
 
 
+async def get_existing_network_config_hash(compose: PodmanCompose, net_name: str) -> str | None:
+    """Return the config hash stored on an existing network, or None if it cannot be read."""
+    try:
+        output = await compose.podman.output(
+            [],
+            "network",
+            [
+                "inspect",
+                "--format",
+                '{{ index .Labels "io.podman.compose.network-config-hash" }}',
+                net_name,
+            ],
+        )
+    except subprocess.CalledProcessError:
+        return None
+    if output is None:
+        return None
+    return output.decode("utf-8").strip()
+
+
+async def get_changed_networks(compose: PodmanCompose) -> set[str]:
+    """Return the podman names of the project networks whose configuration changed."""
+    changed_networks: set[str] = set()
+    for net in compose.networks:
+        net_name, is_ext, net_desc = get_network_name(compose, net)
+        if is_ext:
+            continue
+        existing_hash = await get_existing_network_config_hash(compose, net_name)
+        if existing_hash is not None and existing_hash != get_network_config_hash(net_desc):
+            changed_networks.add(net_name)
+    return changed_networks
+
+
+def get_service_network_names(compose: PodmanCompose, service_name: str) -> set[str]:
+    """Return the podman names of the non-external networks used by a service."""
+    service = compose.services[service_name]
+    if service.get("network_mode"):
+        return set()
+    srv_nets = service.get("networks")
+    if isinstance(srv_nets, dict):
+        srv_nets = list(srv_nets.keys())
+    elif not srv_nets:
+        srv_nets = [compose.default_net] if compose.default_net else []
+    network_names: set[str] = set()
+    for net in norm_as_list(srv_nets):
+        net_name, is_ext, _ = get_network_name(compose, net)
+        if not is_ext:
+            network_names.add(net_name)
+    return network_names
+
+
 async def assert_cnt_nets(compose: PodmanCompose, cnt: dict[str, Any]) -> None:
     """
     create missing networks
@@ -1273,11 +1342,7 @@ async def assert_cnt_nets(compose: PodmanCompose, cnt: dict[str, Any]) -> None:
         cnt_nets = list(cnt_nets.keys())
     cnt_nets = norm_as_list(cnt_nets or compose.default_net)  # type: ignore[arg-type]
     for net in cnt_nets:
-        net_desc = compose.networks[net] or {}
-        is_ext = net_desc.get("external")
-        ext_desc = is_ext if isinstance(is_ext, dict) else {}
-        default_net_name = default_network_name_for_project(compose, net, is_ext)
-        net_name = ext_desc.get("name") or net_desc.get("name") or default_net_name
+        net_name, is_ext, net_desc = get_network_name(compose, net)
         try:
             await compose.podman.output([], "network", ["exists", net_name])
         except subprocess.CalledProcessError as e:
@@ -1289,6 +1354,24 @@ async def assert_cnt_nets(compose: PodmanCompose, cnt: dict[str, Any]) -> None:
             args = get_network_create_args(net_desc, compose.project_name, net_name)
             await compose.podman.output([], "network", args)
             await compose.podman.output([], "network", ["exists", net_name])
+            continue
+        if is_ext:
+            continue
+        existing_hash = await get_existing_network_config_hash(compose, net_name)
+        if existing_hash is None or existing_hash == get_network_config_hash(net_desc):
+            continue
+        log.info("Network %s configuration changed, recreating it", net_name)
+        try:
+            await compose.podman.output([], "network", ["rm", net_name])
+        except subprocess.CalledProcessError:
+            log.warning(
+                "Network %s is in use, its new configuration was not applied. "
+                "Run `podman-compose down` first.",
+                net_name,
+            )
+            continue
+        args = get_network_create_args(net_desc, compose.project_name, net_name)
+        await compose.podman.output([], "network", args)
 
 
 def get_net_args_from_network_mode(compose: PodmanCompose, cnt: dict[str, Any]) -> list[str]:
@@ -4383,6 +4466,7 @@ async def compose_up(compose: PodmanCompose, args: argparse.Namespace) -> int | 
         if not args.no_recreate:
             requested_services = set(args.services) if args.services else set()
             always_recreate_deps = getattr(args, "always_recreate_deps", False)
+            changed_networks = await get_changed_networks(compose)
 
             # resolve current local image IDs for services with running containers
             current_image_ids: dict[str, str] = {}
@@ -4430,7 +4514,21 @@ async def compose_up(compose: PodmanCompose, args: argparse.Namespace) -> int | 
                         )
                         image_changed = True
 
-                if force_this or image_changed or c.config_hash != compose.config_hash(service):
+                network_changed = bool(
+                    changed_networks & get_service_network_names(compose, c.service_name)
+                )
+                if network_changed:
+                    log.info(
+                        "Network configuration changed for service %s, will recreate",
+                        c.service_name,
+                    )
+
+                if (
+                    force_this
+                    or image_changed
+                    or network_changed
+                    or c.config_hash != compose.config_hash(service)
+                ):
                     recreate_services.add(c.service_name)
 
                     # Running dependents of service are removed by down command
