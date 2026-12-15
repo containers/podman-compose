@@ -2650,7 +2650,7 @@ class PodmanCompose:
             log.info("using podman version: %s", self.podman_version)
         cmd_name = args.command
         compose_required = cmd_name != "version" and (
-            cmd_name != "systemd" or args.action != "create-unit"
+            cmd_name != "systemd" or args.action not in ("create-unit", "list", "ls")
         )
         if compose_required:
             self._parse_compose_file()
@@ -3574,9 +3574,11 @@ async def compose_systemd(compose: PodmanCompose, args: argparse.Namespace) -> N
     """
     create systemd unit file and register its compose stacks
 
-    When first installed type `sudo podman-compose systemd -a create-unit`
-    later you can add a compose stack by running `podman-compose systemd -a register`
-    then you can start/stop your stack with `systemctl --user start podman-compose@<PROJ>`
+    Install the template unit once with
+    `podman-compose systemd -a create-unit > ~/.config/systemd/user/podman-compose@.service`
+    and `systemctl --user daemon-reload`, register a project by running
+    `podman-compose systemd -a register` in its directory, then start it with
+    `systemctl --user enable --now 'podman-compose@<PROJ>'`
     """
     stacks_dir = ".config/containers/compose/projects"
     if args.action == "register":
@@ -3589,7 +3591,6 @@ async def compose_systemd(compose: PodmanCompose, args: argparse.Namespace) -> N
                 if k.startswith("COMPOSE_") or k.startswith("PODMAN_"):
                     f.write(f"{k}={v}\n")
         log.debug("writing [%s]: done.", fn)
-        log.info("\n\ncreating the pod without starting it: ...\n\n")
         username = getpass.getuser()
         print(
             f"""
@@ -3616,6 +3617,31 @@ you can use podman commands like:
         proj_name = compose.project_name
         fn = os.path.expanduser(f"~/{stacks_dir}/{proj_name}.env")
         if os.path.exists(fn):
+            # the unit needs the registration file to stop the project
+            unit = f"podman-compose@{proj_name}"
+            try:
+                state = subprocess.run(
+                    ["systemctl", "--user", "is-active", unit],
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                ).stdout.strip()
+            except OSError:
+                # without systemctl the unit cannot be running
+                state = "inactive"
+            if state not in ("inactive", "failed"):
+                if state:
+                    log.error("service '%s' is %s", unit, state)
+                else:
+                    log.error("could not check if service '%s' is running", unit)
+                print(
+                    f"""
+project '{proj_name}' was not unregistered, stop and disable the service first with:
+
+\t\tsystemctl --user disable --now '{unit}'
+"""
+                )
+                sys.exit(1)
             try:
                 log.debug("removing [%s]: ...", fn)
                 os.remove(fn)
@@ -3624,9 +3650,9 @@ you can use podman commands like:
                     f"""
 project '{proj_name}' successfully unregistered
 
-you can stop and disable the service with:
+if the service is enabled, you can disable it with:
 
-\t\tsystemctl --user disable --now 'podman-compose@{proj_name}'
+\t\tsystemctl --user disable '{unit}'
 """
                 )
             except OSError as e:
@@ -5677,7 +5703,11 @@ def compose_systemd_parse(parser: argparse.ArgumentParser) -> None:
         "--action",
         choices=["register", "unregister", "create-unit", "list", "ls"],
         default="register",
-        help="create systemd unit file or register compose stack to it",
+        help="create-unit: install the podman-compose@.service template unit to "
+        "/etc/systemd/user (prints it if not writable); "
+        "register: register the project to be run by that unit (default); "
+        "unregister: remove the project's registration; "
+        "list (or ls): list registered projects",
     )
 
 

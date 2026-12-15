@@ -130,6 +130,11 @@ curl -o ~/.local/bin/podman-compose https://raw.githubusercontent.com/containers
 chmod +x ~/.local/bin/podman-compose
 ```
 
+## Starting projects with systemd
+
+`podman-compose systemd` can run a compose project as an instance of the `podman-compose@.service`
+systemd user unit. See [docs/Systemd.md](docs/Systemd.md) for setup.
+
 ## Tests
 
 podman-compose is tested via unit and integration tests.
