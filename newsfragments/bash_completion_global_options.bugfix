@@ -1,0 +1,1 @@
+Fixed bash completion to know about newer global options such as `--profile` and all current commands.
