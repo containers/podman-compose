@@ -8,6 +8,11 @@
 
 # complete arguments to global options
 _completeGlobalOptArgs() {
+    if [[ ${prev} == "--in-pod" ]]; then
+        COMPREPLY=( $(compgen -W "true false" -- ${cur}) )
+        return 0
+    fi
+
     # arguments to options that take paths as arguments: complete paths
     for el in ${path_arg_global_opts}; do
         if [[ ${prev} == ${el} ]]; then
@@ -261,20 +266,20 @@ _completeRunArgs() {
 _podmanCompose() {
     cur="${COMP_WORDS[COMP_CWORD]}"
 	prev="${COMP_WORDS[COMP_CWORD-1]}"
-    root_commands="help version pull push build up down ps run exec start stop restart logs"
+    root_commands="help version ls wait systemd pull push build up down rm ps run exec cp start stop restart logs config port pause unpause kill stats images"
 
     # options to output help text (used as global and subcommand options)
     help_opts="-h --help"
 
     # global options that don't take additional arguments
-    basic_global_opts="${help_opts} -v --no-ansi --no-cleanup --dry-run" 
+    basic_global_opts="${help_opts} -v --version --no-ansi --no-cleanup --dry-run --verbose"
 
     # global options that take paths as arguments
-    path_arg_global_opts="-f --file --podman-path"
+    path_arg_global_opts="-f --file --env-file --podman-path"
     path_arg_global_opts_array=($arg_global_opts)
 
     # global options that take arguments that are not files
-    generic_arg_global_opts="-p --project-name --podman-path --podman-args --podman-pull-args --podman-push-args --podman-build-args --podman-inspect-args --podman-run-args --podman-start-args --podman-stop-args --podman-rm-args --podman-volume-args"
+    generic_arg_global_opts="--in-pod --pod-args --profile -p --project-name --podman-path --podman-args --podman-pull-args --podman-push-args --podman-build-args --podman-inspect-args --podman-run-args --podman-start-args --podman-stop-args --podman-rm-args --podman-volume-args --parallel"
     generic_arg_global_opts_array=($generic_arg_global_opts)
 
     # all global options that take arguments
