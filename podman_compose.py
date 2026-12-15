@@ -3617,6 +3617,31 @@ you can use podman commands like:
         proj_name = compose.project_name
         fn = os.path.expanduser(f"~/{stacks_dir}/{proj_name}.env")
         if os.path.exists(fn):
+            # the unit needs the registration file to stop the project
+            unit = f"podman-compose@{proj_name}"
+            try:
+                state = subprocess.run(
+                    ["systemctl", "--user", "is-active", unit],
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                ).stdout.strip()
+            except OSError:
+                # without systemctl the unit cannot be running
+                state = "inactive"
+            if state not in ("inactive", "failed"):
+                if state:
+                    log.error("service '%s' is %s", unit, state)
+                else:
+                    log.error("could not check if service '%s' is running", unit)
+                print(
+                    f"""
+project '{proj_name}' was not unregistered, stop and disable the service first with:
+
+\t\tsystemctl --user disable --now '{unit}'
+"""
+                )
+                sys.exit(1)
             try:
                 log.debug("removing [%s]: ...", fn)
                 os.remove(fn)
@@ -3625,9 +3650,9 @@ you can use podman commands like:
                     f"""
 project '{proj_name}' successfully unregistered
 
-you can stop and disable the service with:
+if the service is enabled, you can disable it with:
 
-\t\tsystemctl --user disable --now 'podman-compose@{proj_name}'
+\t\tsystemctl --user disable '{unit}'
 """
                 )
             except OSError as e:

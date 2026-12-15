@@ -1,0 +1,1 @@
+Fixed `systemd -a unregister` removing the registration of a running project, which left its unit unable to stop it.
