@@ -1,0 +1,1 @@
+`podman-compose config` now indents list items under their parent key, as `docker compose config` does.

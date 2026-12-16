@@ -6,9 +6,8 @@ import textwrap
 import unittest
 from unittest import mock
 
-import yaml
-
 from podman_compose import build_compose_config
+from podman_compose import dump_compose_config
 
 
 class TestBuildComposeConfig(unittest.TestCase):
@@ -32,7 +31,7 @@ class TestBuildComposeConfig(unittest.TestCase):
         return compose
 
     def dump_yaml(self, compose: mock.Mock) -> str:
-        return yaml.safe_dump(build_compose_config(compose), sort_keys=False)
+        return dump_compose_config(build_compose_config(compose))
 
     def test_default_network_injected_when_service_has_no_networks(self) -> None:
         compose = self._create_compose_mock(
@@ -223,7 +222,7 @@ class TestBuildComposeConfig(unittest.TestCase):
                     networks:
                       net0:
                         aliases:
-                        - web
+                          - web
                 networks:
                   net0:
                     name: test_project_net0
@@ -293,5 +292,32 @@ class TestBuildComposeConfig(unittest.TestCase):
                 secrets:
                   my_secret:
                     external: true
+                """),
+        )
+
+    def test_list_items_indented_under_parent_key(self) -> None:
+        compose = self._create_compose_mock(
+            services={
+                "web": {
+                    "image": "nginx",
+                    "ports": ["6080:80"],
+                    "volumes": [{"type": "bind", "source": "/a", "target": "/b"}],
+                    "network_mode": "host",
+                }
+            },
+        )
+        self.assertEqual(
+            self.dump_yaml(compose),
+            textwrap.dedent("""\
+                services:
+                  web:
+                    image: nginx
+                    ports:
+                      - 6080:80
+                    volumes:
+                      - type: bind
+                        source: /a
+                        target: /b
+                    network_mode: host
                 """),
         )

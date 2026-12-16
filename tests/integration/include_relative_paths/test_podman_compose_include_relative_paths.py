@@ -50,11 +50,11 @@ class TestIncludeRelativePaths(unittest.TestCase, RunSubprocessMixin):
               web:
                 image: nopush/podman-compose-test
                 env_file:
-                - ./sub/./local.env
-                - ./sub/../shared.env
+                  - ./sub/./local.env
+                  - ./sub/../shared.env
                 volumes:
-                - {data_path}:/data:ro
-                - {assets_path}:/assets:ro
+                  - {data_path}:/data:ro
+                  - {assets_path}:/assets:ro
                 networks:
                   default: null
             name: include-relative-paths

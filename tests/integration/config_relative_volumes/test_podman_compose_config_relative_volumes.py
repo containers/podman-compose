@@ -32,8 +32,8 @@ class TestConfigRelativeVolumes(unittest.TestCase, RunSubprocessMixin):
                 command: sleep infinity
                 image: nopush/podman-compose-test
                 volumes:
-                - {expected_data}:/container/data:ro
-                - {expected_outside}:/container/outside
+                  - {expected_data}:/container/data:ro
+                  - {expected_outside}:/container/outside
 
             """)
         self.assertEqual(out.decode("utf-8"), expected)
