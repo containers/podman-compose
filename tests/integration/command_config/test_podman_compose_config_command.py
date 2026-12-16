@@ -48,10 +48,10 @@ class TestConfigCommand(unittest.TestCase, RunSubprocessMixin):
               app:
                 image: nopush/podman-compose-test
                 command:
-                - /bin/busybox
-                - sh
-                - -c
-                - env | grep ZZVAR3
+                  - /bin/busybox
+                  - sh
+                  - -c
+                  - env | grep ZZVAR3
                 environment:
                   ZZVAR3: TEST
                 networks:

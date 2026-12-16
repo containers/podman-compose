@@ -5141,6 +5141,15 @@ def build_compose_config(compose: PodmanCompose) -> dict[str, Any]:
     return result
 
 
+class IndentedSafeDumper(yaml.SafeDumper):
+    def increase_indent(self, flow: bool = False, indentless: bool = False) -> None:
+        super().increase_indent(flow, False)
+
+
+def dump_compose_config(config: dict[str, Any]) -> str:
+    return yaml.dump(config, Dumper=IndentedSafeDumper, sort_keys=False)
+
+
 @cmd_run(podman_compose, "config", "displays the compose file")
 async def compose_config(compose: PodmanCompose, args: argparse.Namespace) -> None:
     if args.services:
@@ -5149,7 +5158,7 @@ async def compose_config(compose: PodmanCompose, args: argparse.Namespace) -> No
                 print(service)
         return
     if not args.quiet:
-        print(yaml.safe_dump(build_compose_config(compose), sort_keys=False))
+        print(dump_compose_config(build_compose_config(compose)))
 
 
 @cmd_run(podman_compose, "port", "Prints the public port for a port binding.")
