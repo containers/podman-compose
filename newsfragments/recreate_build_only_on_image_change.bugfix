@@ -1,0 +1,1 @@
+Fixed `up` not recreating containers of services that have `build` but no `image` after their image was rebuilt.

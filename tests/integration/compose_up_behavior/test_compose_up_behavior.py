@@ -570,7 +570,11 @@ class TestComposeUpBehavior(unittest.TestCase, RunSubprocessMixin):
                 ["podman", "rmi", "-f", tag],
             )
 
-    def test_recreate_on_build_image_changed(self) -> None:
+    @parameterized.expand([
+        ("build_image_change", "nopush/podman-compose-test:build-image-change"),
+        ("build_only_image_change", "compose_up_behavior_app"),
+    ])
+    def test_recreate_on_build_image_changed(self, scenario: str, tag: str) -> None:
         """Verify that containers are recreated when a locally built image changes.
 
         Builds an image from a Dockerfile, starts containers, modifies the
@@ -578,8 +582,7 @@ class TestComposeUpBehavior(unittest.TestCase, RunSubprocessMixin):
         verifies that the service whose image changed is recreated while the
         unchanged service keeps its container.
         """
-        compose_file = compose_yaml_path("build_image_change")
-        tag = "nopush/podman-compose-test:build-image-change"
+        compose_file = compose_yaml_path(scenario)
         dockerfile = os.path.join(
             os.path.join(test_path(), "compose_up_behavior"),
             "Dockerfile.image_change",
@@ -595,7 +598,7 @@ class TestComposeUpBehavior(unittest.TestCase, RunSubprocessMixin):
                 [podman_compose_path(), "-f", compose_file, "up", "-d", "--build"],
             )
 
-            original_containers = self.get_existing_containers("build_image_change")
+            original_containers = self.get_existing_containers(scenario)
 
             self.assertIn(
                 "compose_up_behavior_app_1",
@@ -612,7 +615,7 @@ class TestComposeUpBehavior(unittest.TestCase, RunSubprocessMixin):
                 [podman_compose_path(), "-f", compose_file, "up", "-d", "--build"],
             )
 
-            new_containers = self.get_existing_containers("build_image_change")
+            new_containers = self.get_existing_containers(scenario)
 
             # app should be recreated (different container ID)
             self.assertNotEqual(
