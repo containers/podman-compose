@@ -1811,10 +1811,17 @@ def calc_dependents(services: dict[str, Any]) -> None:
                 )
 
 
-def flat_deps(services: dict[str, Any], with_extends: bool = False) -> None:
+def flat_deps(
+    services: dict[str, Any],
+    with_extends: bool = False,
+    defined_service_names: set[str] | None = None,
+    validate_dependencies: bool = True,
+) -> None:
     """
     create dependencies "_deps" or update it recursively for all services
     """
+    if defined_service_names is None:
+        defined_service_names = set(services)
     for name, srv in services.items():
         # parse dependencies for each service
         deps: set[ServiceDependency] = set()
@@ -1834,6 +1841,11 @@ def flat_deps(services: dict[str, Any], with_extends: bool = False) -> None:
             ServiceDependency(k, v["condition"], v.get("required", True))
             for k, v in deps_ls.items()
         ]
+        for dep in deps_ls:
+            if validate_dependencies and dep.required and dep.name not in defined_service_names:
+                raise PodmanComposeError(
+                    f"Service '{name}' depends on undefined service '{dep.name}'"
+                )
         deps.update(deps_ls)
         # parse link to get service name and remove alias
         links_ls = srv.get("links", [])
@@ -2653,7 +2665,10 @@ class PodmanCompose:
             cmd_name != "systemd" or args.action != "create-unit"
         )
         if compose_required:
-            self._parse_compose_file()
+            self._parse_compose_file(
+                validate_dependencies=cmd_name
+                in {"up", "run", "create", "start", "restart", "config"}
+            )
         cmd = self.commands[cmd_name]
         retcode = await cmd(self, args)
         if isinstance(retcode, int):
@@ -2786,7 +2801,7 @@ class PodmanCompose:
             set_if_not_already_set(PodmanCompose.XPodmanSettingKey.NAME_SEPARATOR_COMPAT, True)
             set_if_not_already_set(PodmanCompose.XPodmanSettingKey.IN_POD, False)
 
-    def _parse_compose_file(self) -> None:
+    def _parse_compose_file(self, validate_dependencies: bool = False) -> None:
         args = self.global_args
         # cmd = args.command
         project_dir = os.environ.get("COMPOSE_PROJECT_DIR")
@@ -3025,6 +3040,7 @@ class PodmanCompose:
         merged_services = compose.get("services")
         if merged_services is not None:
             validate_service_definitions(merged_services)
+        defined_service_names = set(merged_services or {})
         resolved_services = self._resolve_profiles(
             compose.get("services") or {}, target, requested_profiles
         )
@@ -3054,10 +3070,19 @@ class PodmanCompose:
         services = self._resolve_profiles(services, target, requested_profiles)
 
         # NOTE: maybe add "extends.service" to _deps at this stage
-        flat_deps(services, with_extends=True)
+        flat_deps(
+            services,
+            with_extends=True,
+            defined_service_names=defined_service_names,
+            validate_dependencies=validate_dependencies,
+        )
         service_names = sorted([(len(srv["_deps"]), name) for name, srv in services.items()])
         resolve_extends(services, [name for _, name in service_names], self.environ)
-        flat_deps(services)
+        flat_deps(
+            services,
+            defined_service_names=defined_service_names,
+            validate_dependencies=validate_dependencies,
+        )
 
         # networks: [...]
         nets = compose.get("networks") or {}
