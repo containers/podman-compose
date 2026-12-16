@@ -73,6 +73,20 @@ class TestStdinBehavior(unittest.TestCase, RunSubprocessMixin):
         )
         self.assertIn(b"Received: hello", out)
 
+        out, _ = self.run_subprocess_assert_returncode(
+            [
+                podman_compose_path(),
+                "-f",
+                compose_yaml_path(),
+                "run",
+                "--rm",
+                "-T",
+                "test",
+            ],
+            input=b"hello-no-tty\n",
+        )
+        self.assertIn(b"Received: hello-no-tty", out)
+
     def test_exec_passes_stdin_to_container(self) -> None:
         """
         When stdin is piped to podman-compose exec, the container should
@@ -101,7 +115,23 @@ class TestStdinBehavior(unittest.TestCase, RunSubprocessMixin):
             ],
             input=b"exec-hello\n",
         )
-        self.assertEqual(out, b'exec-hello\r\nReceivedExec: exec-hello\r\n')
+        self.assertEqual(out, b'ReceivedExec: exec-hello\n')
+
+        out, _ = self.run_subprocess_assert_returncode(
+            [
+                podman_compose_path(),
+                "-f",
+                compose_yaml_path(),
+                "exec",
+                "-T",
+                "test",
+                "sh",
+                "-c",
+                "read line; echo 'ReceivedExec:' $line",
+            ],
+            input=b"exec-no-tty\n",
+        )
+        self.assertEqual(out, b'ReceivedExec: exec-no-tty\n')
 
     def test_compose_file_from_stdin(self) -> None:
         """

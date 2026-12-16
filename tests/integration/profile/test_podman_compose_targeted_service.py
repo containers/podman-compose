@@ -93,7 +93,7 @@ class TestComposeTargetedServices(unittest.TestCase, RunSubprocessMixin):
                 ],
                 0,
             )
-            self.assertIn(b'test\r\n', out)
+            self.assertIn(b'test\n', out)
         finally:
             self.run_subprocess_assert_returncode(
                 [

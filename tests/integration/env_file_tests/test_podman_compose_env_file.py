@@ -293,9 +293,9 @@ class TestComposeEnvFile(unittest.TestCase, RunSubprocessMixin):
             self.assertEqual(
                 lines,
                 [
-                    'ZZVAR1=This value is loaded but should be overwritten\r',
-                    'ZZVAR2=This value is loaded from .env in project/ directory\r',
-                    'ZZVAR3=TEST\r',
+                    'ZZVAR1=This value is loaded but should be overwritten',
+                    'ZZVAR2=This value is loaded from .env in project/ directory',
+                    'ZZVAR3=TEST',
                     '',
                 ],
             )

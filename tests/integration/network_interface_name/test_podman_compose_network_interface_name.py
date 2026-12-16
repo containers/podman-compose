@@ -53,6 +53,6 @@ class TestPodmanComposeNetworkInterfaceName(RunSubprocessMixin, unittest.TestCas
                 "--color=never",
             ]
             out, _ = self.run_subprocess_assert_returncode(interfaces_cmd)
-            self.assertEqual("customName0  lo\r\n", out.decode())
+            self.assertEqual("customName0\nlo\n", out.decode())
         finally:
             self.down()
