@@ -1,0 +1,1 @@
+Fixed `network` in the `build` section of a service not being passed to `podman build`.
