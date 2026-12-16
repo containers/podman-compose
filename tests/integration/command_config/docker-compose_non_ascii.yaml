@@ -1,0 +1,6 @@
+services:
+  app:
+    image: nopush/podman-compose-test
+    environment:
+      GREETING: Grüße
+      CITY: Łódź

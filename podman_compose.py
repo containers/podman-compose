@@ -5148,8 +5148,18 @@ async def compose_config(compose: PodmanCompose, args: argparse.Namespace) -> No
             if not args.quiet:
                 print(service)
         return
-    if not args.quiet:
-        print(yaml.safe_dump(build_compose_config(compose), sort_keys=False))
+    if args.format not in ("yaml", "json"):
+        raise PodmanComposeError(f'unsupported format "{args.format}"')
+    if args.quiet:
+        return
+    config = build_compose_config(compose)
+    if args.format == "json":
+        # escape non-ASCII characters when stdout cannot encode them (e.g. cp1252)
+        encoding = getattr(sys.stdout, "encoding", None) or "ascii"
+        ensure_ascii = codecs.lookup(encoding).name != "utf-8"
+        print(json.dumps(config, indent=2, ensure_ascii=ensure_ascii))
+    else:
+        print(yaml.safe_dump(config, sort_keys=False))
 
 
 @cmd_run(podman_compose, "port", "Prints the public port for a port binding.")
@@ -5789,6 +5799,11 @@ def compose_config_parse(parser: argparse.ArgumentParser) -> None:
     )
     parser.add_argument(
         "--services", help="Print the service names, one per line.", action="store_true"
+    )
+    parser.add_argument(
+        "--format",
+        default="yaml",
+        help="Format the output. Values: [yaml | json]",
     )
     parser.add_argument(
         "-q",
