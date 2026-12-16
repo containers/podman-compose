@@ -589,3 +589,25 @@ class TestContainerToBuildArgs(unittest.TestCase):
                 ".",
             ],
         )
+
+    def test_build_network(self) -> None:
+        c = create_compose_mock()
+
+        cnt = get_minimal_container()
+        cnt["build"]["network"] = "host"
+        args = get_minimal_args()
+
+        args = container_to_build_args(c, cnt, args, lambda path: True)
+        self.assertEqual(
+            args,
+            [
+                "-f",
+                "Containerfile",
+                "-t",
+                "new-image",
+                "--network",
+                "host",
+                "--no-cache",
+                ".",
+            ],
+        )

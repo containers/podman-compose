@@ -3829,6 +3829,8 @@ def container_to_build_args(
         build_args.extend([f"--build-context={additional_ctx}"])
     if "target" in build_desc:
         build_args.extend(["--target", build_desc["target"]])
+    if "network" in build_desc:
+        build_args.extend(["--network", build_desc["network"]])
     for agent_or_key in norm_as_list(build_desc.get("ssh", {})):
         agent_or_key = adjust_build_ssh_key_paths(compose, agent_or_key)
         build_args.extend(["--ssh", agent_or_key])

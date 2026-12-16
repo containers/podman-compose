@@ -1,0 +1,6 @@
+services:
+  network_none:
+    image: my-busybox-build-network-none
+    build:
+      context: ./context
+      network: none
