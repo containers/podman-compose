@@ -70,6 +70,26 @@ class TestGetNetworkCreateArgs(unittest.TestCase):
         args = get_network_create_args(net_desc, proj_name, net_name)
         self.assertEqual(args, expected_args)
 
+    def test_driver_opts_bool(self) -> None:
+        net_desc = self.get_minimal_net_desc()
+        net_desc["driver_opts"] = {"isolate": True}
+        proj_name = "test_project"
+        net_name = "test_network"
+        args = get_network_create_args(net_desc, proj_name, net_name)
+        self.assertEqual(
+            args,
+            [
+                "create",
+                "--label",
+                f"io.podman.compose.project={proj_name}",
+                "--label",
+                f"com.docker.compose.project={proj_name}",
+                "--opt",
+                "isolate=true",
+                net_name,
+            ],
+        )
+
     def test_ipam_driver_default(self) -> None:
         net_desc = self.get_minimal_net_desc()
         net_desc["ipam"] = {

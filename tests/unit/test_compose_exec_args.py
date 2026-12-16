@@ -30,6 +30,13 @@ class TestComposeExecArgs(unittest.TestCase):
         ]
         self.assertEqual(result, expected)
 
+    def test_bool_env(self) -> None:
+        cnt = {"environment": {"KEY": True}}
+        args = get_minimal_args()
+
+        result = compose_exec_args(cnt, "container_name", args)
+        self.assertEqual(result, ["--interactive", "--tty", "--env", "KEY=true", "container_name"])
+
     def test_detach(self) -> None:
         cnt = get_minimal_container()
         args = get_minimal_args()

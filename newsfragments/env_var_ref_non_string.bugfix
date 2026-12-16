@@ -1,0 +1,1 @@
+Fixed a crash when an environment variable refers to another one whose value is a boolean or a number (e.g. `A: true`, `B: "${A}-x"`).
