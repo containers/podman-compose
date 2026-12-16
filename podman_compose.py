@@ -576,6 +576,12 @@ def rec_subs(
     return value
 
 
+def value_to_str(value: Any) -> str:
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    return str(value)
+
+
 def norm_as_list(src: dict[str, Any] | list[Any] | None) -> list[Any]:
     """
     given a dictionary {key1:value1, key2: None} or list
@@ -585,7 +591,7 @@ def norm_as_list(src: dict[str, Any] | list[Any] | None) -> list[Any]:
     if src is None:
         dst = []
     elif isinstance(src, dict):
-        dst = [(f"{k}={v}" if v is not None else k) for k, v in src.items()]
+        dst = [(f"{k}={value_to_str(v)}" if v is not None else k) for k, v in src.items()]
     elif is_list(src):
         dst = list(src)
     else:
@@ -720,7 +726,7 @@ async def assert_volume(compose: PodmanCompose, mount_dict: dict[str, Any]) -> N
             args.extend(["--driver", driver])
         driver_opts = vol.get("driver_opts", {})
         for opt, value in driver_opts.items():
-            args.extend(["--opt", f"{opt}={value}"])
+            args.extend(["--opt", f"{opt}={value_to_str(value)}"])
         args.append(vol_name)
         await compose.podman.output([], "volume", args)
         await compose.podman.output([], "volume", ["inspect", vol_name])
@@ -1221,7 +1227,7 @@ def get_network_create_args(net_desc: dict[str, Any], proj_name: str, net_name: 
         args.extend(("--driver", driver))
     driver_opts = net_desc.get("driver_opts", {})
     for key, value in driver_opts.items():
-        args.extend(("--opt", f"{key}={value}"))
+        args.extend(("--opt", f"{key}={value_to_str(value)}"))
     ipam = net_desc.get("ipam", {})
     ipam_driver = ipam.get("driver")
     if ipam_driver and ipam_driver != "default":
@@ -1534,7 +1540,9 @@ async def container_to_args(
     if log_config is not None:
         podman_args.append(f'--log-driver={log_config.get("driver", "k8s-file")}')
         log_opts = log_config.get("options", {})
-        podman_args += [f"--log-opt={name}={value}" for name, value in log_opts.items()]
+        podman_args += [
+            f"--log-opt={name}={value_to_str(value)}" for name, value in log_opts.items()
+        ]
     for secret in cnt.get("secrets", []):
         podman_args.extend(get_secret_args(compose, cnt, secret))
     for i in cnt.get("extra_hosts", []):
@@ -1580,7 +1588,7 @@ async def container_to_args(
     if sysctls is not None:
         if isinstance(sysctls, dict):
             for sysctl, value in sysctls.items():
-                podman_args.extend(["--sysctl", f"{sysctl}={value}"])
+                podman_args.extend(["--sysctl", f"{sysctl}={value_to_str(value)}"])
         elif isinstance(sysctls, list):
             for i in sysctls:
                 podman_args.extend(["--sysctl", i])
@@ -3822,7 +3830,7 @@ def container_to_build_args(
         build_args.extend(["-t", tag])
     labels = build_desc.get("labels", [])
     if isinstance(labels, dict):
-        labels = [f"{k}={v}" for (k, v) in labels.items()]
+        labels = [f"{k}={value_to_str(v)}" for (k, v) in labels.items()]
     for label in labels:
         build_args.extend(["--label", label])
     for additional_ctx in build_desc.get("additional_contexts", {}):
@@ -4966,7 +4974,7 @@ def compose_exec_args(cnt: dict, container_name: str, args: argparse.Namespace) 
         )
         env.update(additional_env_vars)
     for name, value in env.items():
-        podman_args += ["--env", f"{name}" if value is None else f"{name}={value}"]
+        podman_args += ["--env", f"{name}" if value is None else f"{name}={value_to_str(value)}"]
     podman_args += [container_name]
     if args.cnt_command is not None and len(args.cnt_command) > 0:
         podman_args += args.cnt_command

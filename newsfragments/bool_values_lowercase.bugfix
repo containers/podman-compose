@@ -1,0 +1,1 @@
+Fixed boolean values from the compose file being passed to podman as `True`/`False` instead of `true`/`false`.

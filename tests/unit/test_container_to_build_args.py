@@ -126,6 +126,33 @@ class TestContainerToBuildArgs(unittest.TestCase):
             ],
         )
 
+    def test_bool_args_and_labels(self):
+        c = create_compose_mock()
+
+        cnt = get_minimal_container()
+        cnt['build']['args'] = {'arg_true': True, 'arg_false': False}
+        cnt['build']['labels'] = {'label_true': True}
+        args = get_minimal_args()
+
+        args = container_to_build_args(c, cnt, args, lambda path: True)
+        self.assertEqual(
+            args,
+            [
+                '-f',
+                'Containerfile',
+                '-t',
+                'new-image',
+                '--label',
+                'label_true=true',
+                '--no-cache',
+                '--build-arg',
+                'arg_true=true',
+                '--build-arg',
+                'arg_false=false',
+                '.',
+            ],
+        )
+
     def test_caches(self):
         c = create_compose_mock()
 

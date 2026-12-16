@@ -153,6 +153,49 @@ class TestContainerToArgs(unittest.IsolatedAsyncioTestCase):
             ],
         )
 
+    async def test_bool_log_opt(self) -> None:
+        c = create_compose_mock()
+
+        cnt = get_minimal_container()
+        cnt["logging"] = {"driver": "k8s-file", "options": {"compress": True}}
+
+        args = await container_to_args(c, cnt)
+        self.assertEqual(
+            args,
+            [
+                "--name=project_name_service_name1",
+                "-d",
+                "--network=bridge:alias=service_name",
+                "--log-driver=k8s-file",
+                "--log-opt=compress=true",
+                "busybox",
+            ],
+        )
+
+    async def test_bool_env_and_sysctl(self) -> None:
+        c = create_compose_mock()
+
+        cnt = get_minimal_container()
+        cnt["environment"] = {"ENV_TRUE": True, "ENV_FALSE": False}
+        cnt["sysctls"] = {"some.sysctl": True}
+
+        args = await container_to_args(c, cnt)
+        self.assertEqual(
+            args,
+            [
+                "--name=project_name_service_name1",
+                "-d",
+                "-e",
+                "ENV_TRUE=true",
+                "-e",
+                "ENV_FALSE=false",
+                "--network=bridge:alias=service_name",
+                "--sysctl",
+                "some.sysctl=true",
+                "busybox",
+            ],
+        )
+
     async def test_sysctl_wrong_type(self) -> None:
         c = create_compose_mock()
         cnt = get_minimal_container()
