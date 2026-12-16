@@ -37,6 +37,11 @@ class TestRecSubs(unittest.TestCase):
             {"environment": {"v1": "${v1:-low priority}", "actual-v1": "$v1"}},
             {"environment": {"v1": "high priority", "actual-v1": "high priority"}},
         ),
+        (
+            "service's non-string environment values can be used in other values",
+            {"environment": {"b": True, "n": 5, "vb": "${b}-x", "vn": "${n}-y"}},
+            {"environment": {"b": True, "n": 5, "vb": "true-x", "vn": "5-y"}},
+        ),
         # list
         (
             "Values in list are substituted",

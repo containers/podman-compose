@@ -551,7 +551,11 @@ def rec_subs(
         if isinstance(env_dict, dict):
             # Load service's environment variables
             subs_dict = subs_dict.copy()
-            svc_envs = {k: v for k, v in env_dict.items() if k not in subs_dict}
+            svc_envs = {
+                k: v if v is None else value_to_str(v)
+                for k, v in env_dict.items()
+                if k not in subs_dict
+            }
             # we need to add `svc_envs` to the `subs_dict` so that it can evaluate the
             # service environment that references another service environment.
             svc_envs = rec_subs(svc_envs, subs_dict)
