@@ -5,12 +5,44 @@ from unittest import mock
 
 from parameterized import parameterized
 
+from podman_compose import PodmanComposeError
 from podman_compose import ServiceDependency
 from podman_compose import check_dep_conditions
 from podman_compose import flat_deps
+from podman_compose import normalize_service
 
 
 class TestDependsOn(unittest.TestCase):
+    @parameterized.expand([
+        ("short_list", ["serviceBLAH"]),
+        ("short_string", "serviceBLAH"),
+        ("long_default", {"serviceBLAH": {"condition": "service_started"}}),
+        ("long_required", {"serviceBLAH": {"required": True}}),
+    ])
+    def test_undefined_required_dependency(self, _name: str, depends_on: Any) -> None:
+        services = {
+            "service1": {"image": "nginx"},
+            "service2": normalize_service({"image": "nginx", "depends_on": depends_on}),
+        }
+        with self.assertRaisesRegex(
+            PodmanComposeError,
+            "Service 'service2' depends on undefined service 'serviceBLAH'",
+        ):
+            flat_deps(services)
+
+    def test_undefined_optional_dependency(self) -> None:
+        services = {
+            "service2": normalize_service({
+                "image": "nginx",
+                "depends_on": {"serviceBLAH": {"required": False}},
+            }),
+        }
+        flat_deps(services)
+        self.assertEqual(
+            services["service2"]["_deps"],
+            {ServiceDependency("serviceBLAH", required=False)},
+        )
+
     @parameterized.expand([
         (
             {

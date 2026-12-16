@@ -1,0 +1,1 @@
+Reject undefined required services in depends_on before creating or starting containers, preserving existing behavior for services disabled by profiles.
