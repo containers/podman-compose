@@ -4384,6 +4384,11 @@ async def compose_up(compose: PodmanCompose, args: argparse.Namespace) -> int | 
             requested_services = set(args.services) if args.services else set()
             always_recreate_deps = getattr(args, "always_recreate_deps", False)
 
+            # build-only services get their default image name only on the container
+            service_images: dict[str, str] = {
+                cnt["_service"]: cnt["image"] for cnt in compose.containers if cnt.get("image")
+            }
+
             # resolve current local image IDs for services with running containers
             current_image_ids: dict[str, str] = {}
             for c in existing_containers.values():
@@ -4393,8 +4398,7 @@ async def compose_up(compose: PodmanCompose, args: argparse.Namespace) -> int | 
                     or not c.image_id
                 ):
                     continue
-                service = compose.services[c.service_name]
-                image = service.get("image")
+                image = service_images.get(c.service_name)
                 if image and image not in current_image_ids:
                     try:
                         img_id = await compose.podman.output(
@@ -4419,7 +4423,7 @@ async def compose_up(compose: PodmanCompose, args: argparse.Namespace) -> int | 
                 )
 
                 image_changed = False
-                image = service.get("image")
+                image = service_images.get(c.service_name)
                 if image and c.image_id:
                     local_id = current_image_ids.get(image, "")
                     if local_id and local_id != c.image_id:
