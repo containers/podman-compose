@@ -3318,6 +3318,16 @@ class PodmanCompose:
                 raise PodmanComposeError(f"--wait cannot be combined with {incompatible_options}")
             self.global_args.detach = True
 
+        if self.global_args.no_ansi:
+            if self.global_args.ansi not in (None, "auto"):
+                raise PodmanComposeError(
+                    'cannot specify DEPRECATED "--no-ansi" and "--ansi". Please use only "--ansi"'
+                )
+            log.warning("option '--no-ansi' is DEPRECATED ! Please use '--ansi' instead.")
+            self.global_args.ansi = "never"
+        elif self.global_args.ansi is None:
+            self.global_args.ansi = "auto"
+
         compose_env_files = os.environ.get("COMPOSE_ENV_FILES")
         if not self.global_args.env_file and compose_env_files:
             self.global_args.env_file = compose_env_files.split(",")
@@ -3404,8 +3414,14 @@ class PodmanCompose:
                 default=[],
             )
         parser.add_argument(
+            "--ansi",
+            choices=["never", "always", "auto"],
+            default=None,
+            help="Control when to print ANSI control characters (default: auto)",
+        )
+        parser.add_argument(
             "--no-ansi",
-            help="Do not print ANSI control characters",
+            help="Do not print ANSI control characters (DEPRECATED, use --ansi never)",
             action="store_true",
         )
         parser.add_argument(
@@ -4158,15 +4174,17 @@ def create_format_logs_task(
     if args.no_log_prefix:
         log_formatter = None
     else:
-        color_idx = index % len(compose.console_colors)
-        if args.no_color:  # monochrome output
-            color = '\x1b[0m'
-        else:
-            color = compose.console_colors[color_idx]
-
         log_prefix = container["log_prefix"]
         space_suffix = " " * (max_service_length - len(log_prefix) + 1)
-        log_formatter = f"{color}[{log_prefix}]{space_suffix}|\x1b[0m"
+        if args.ansi == "never":
+            log_formatter = f"[{log_prefix}]{space_suffix}|"
+        else:
+            color_idx = index % len(compose.console_colors)
+            if args.no_color:  # monochrome output
+                color = '\x1b[0m'
+            else:
+                color = compose.console_colors[color_idx]
+            log_formatter = f"{color}[{log_prefix}]{space_suffix}|\x1b[0m"
 
     target_service = compose.container_names_by_service[service]
     return asyncio.create_task(
@@ -4594,10 +4612,13 @@ async def compose_up(compose: PodmanCompose, args: argparse.Namespace) -> int | 
 
     for i, cnt in enumerate(compose.containers):
         # Add colored service prefix to output
-        color_idx = i % len(compose.console_colors)
-        color = compose.console_colors[color_idx]
         space_suffix = " " * (max_service_length - len(cnt["_service"]) + 1)
-        log_formatter = "{}[{}]{}|\x1b[0m".format(color, cnt["_service"], space_suffix)
+        if args.ansi == "never":
+            log_formatter = "[{}]{}|".format(cnt["_service"], space_suffix)
+        else:
+            color_idx = i % len(compose.console_colors)
+            color = compose.console_colors[color_idx]
+            log_formatter = "{}[{}]{}|\x1b[0m".format(color, cnt["_service"], space_suffix)
         if cnt["_service"] in excluded:
             log.debug("** skipping: %s", cnt["name"])
             continue
@@ -5037,7 +5058,7 @@ async def compose_logs(compose: PodmanCompose, args: argparse.Namespace) -> None
         podman_args.append("-l")
     if args.names:
         podman_args.append("-n")
-    if not args.no_color:
+    if not args.no_color and args.ansi != "never":
         podman_args.append("--color")
     if args.since:
         podman_args.extend(["--since", args.since])

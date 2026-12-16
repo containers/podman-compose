@@ -16,6 +16,11 @@ _completeGlobalOptArgs() {
         fi
     done
 
+    if [[ ${prev} == "--ansi" ]]; then
+        COMPREPLY=( $(compgen -W "never always auto" -- ${cur}) )
+        return 0
+    fi
+
     # arguments to options that take generic arguments: don't complete
     for el in ${generic_arg_global_opts}; do
         if [[ ${prev} == ${el} ]]; then
@@ -274,7 +279,7 @@ _podmanCompose() {
     path_arg_global_opts_array=($arg_global_opts)
 
     # global options that take arguments that are not files
-    generic_arg_global_opts="-p --project-name --podman-path --podman-args --podman-pull-args --podman-push-args --podman-build-args --podman-inspect-args --podman-run-args --podman-start-args --podman-stop-args --podman-rm-args --podman-volume-args"
+    generic_arg_global_opts="--ansi -p --project-name --podman-path --podman-args --podman-pull-args --podman-push-args --podman-build-args --podman-inspect-args --podman-run-args --podman-start-args --podman-stop-args --podman-rm-args --podman-volume-args"
     generic_arg_global_opts_array=($generic_arg_global_opts)
 
     # all global options that take arguments
