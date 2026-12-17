@@ -36,15 +36,25 @@ class TestParseArgs(unittest.TestCase):
         self.assertEqual(args.env_file, [".env.cli"])
 
     @parameterized.expand([
-        ("default", [], "auto"),
-        ("never", ["--ansi", "never"], "never"),
-        ("always", ["--ansi", "always"], "always"),
-        ("auto", ["--ansi", "auto"], "auto"),
+        ("default_terminal", [], True, "always"),
+        ("default_not_terminal", [], False, "never"),
+        ("auto_terminal", ["--ansi", "auto"], True, "always"),
+        ("auto_not_terminal", ["--ansi", "auto"], False, "never"),
+        ("never_terminal", ["--ansi", "never"], True, "never"),
+        ("always_not_terminal", ["--ansi", "always"], False, "always"),
     ])
-    def test_ansi(self, _: str, argv: list[str], expected: str) -> None:
+    def test_ansi(self, _: str, argv: list[str], is_terminal: bool, expected: str) -> None:
         compose = PodmanCompose()
-        args = compose._parse_args(argv + ["--version"])  # pylint: disable=protected-access
+        with mock.patch("sys.stdout.isatty", return_value=is_terminal):
+            args = compose._parse_args(argv + ["--version"])  # pylint: disable=protected-access
         self.assertEqual(args.ansi, expected)
+
+    def test_ansi_default_without_stdout(self) -> None:
+        compose = PodmanCompose()
+        with mock.patch.dict(os.environ, {"COMPOSE_ANSI": ""}):
+            with mock.patch("sys.stdout", None):
+                args = compose._parse_args(["--version"])  # pylint: disable=protected-access
+        self.assertEqual(args.ansi, "never")
 
     @parameterized.expand([
         ("no_ansi", ["--no-ansi"]),

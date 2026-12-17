@@ -120,6 +120,8 @@ class TestLogs(unittest.TestCase, RunSubprocessMixin):
             ])
             command_args = [
                 podman_compose_path(),
+                "--ansi",
+                "always",
                 "-f",
                 compose_path,
                 "logs",
@@ -140,6 +142,8 @@ class TestLogs(unittest.TestCase, RunSubprocessMixin):
     @parameterized.expand([
         ("ansi_never", ["--ansi", "never"]),
         ("no_ansi", ["--no-ansi"]),
+        ("ansi_auto_not_terminal", ["--ansi", "auto"]),
+        ("default_not_terminal", []),
     ])
     def test_logs_without_ansi(self, test_name: str, global_args: list[str]) -> None:
         compose_path = os.path.join(test_path(), "logs/docker-compose.yml")
@@ -213,6 +217,8 @@ class TestLogs(unittest.TestCase, RunSubprocessMixin):
         try:
             out, _ = self.run_subprocess_assert_returncode([
                 podman_compose_path(),
+                "--ansi",
+                "always",
                 "-f",
                 compose_path,
                 "up",

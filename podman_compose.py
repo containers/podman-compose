@@ -3325,8 +3325,9 @@ class PodmanCompose:
                 )
             log.warning("option '--no-ansi' is DEPRECATED ! Please use '--ansi' instead.")
             self.global_args.ansi = "never"
-        elif self.global_args.ansi is None:
-            self.global_args.ansi = "auto"
+        elif self.global_args.ansi in (None, "auto"):
+            is_terminal = sys.stdout is not None and sys.stdout.isatty()
+            self.global_args.ansi = "always" if is_terminal else "never"
 
         compose_env_files = os.environ.get("COMPOSE_ENV_FILES")
         if not self.global_args.env_file and compose_env_files:
@@ -3417,7 +3418,10 @@ class PodmanCompose:
             "--ansi",
             choices=["never", "always", "auto"],
             default=None,
-            help="Control when to print ANSI control characters (default: auto)",
+            help="Control when to print ANSI control characters, such as log colors:\n"
+            "never - never print them\n"
+            "always - always print them, even when output is redirected\n"
+            "auto - print them only when output is a terminal (default)",
         )
         parser.add_argument(
             "--no-ansi",
@@ -4582,7 +4586,6 @@ async def compose_up(compose: PodmanCompose, args: argparse.Namespace) -> int | 
 
     # TODO: handle already existing
     # TODO: if error creating do not enter loop
-    # TODO: colors if sys.stdout.isatty()
     exit_code_from = args.__dict__.get("exit_code_from")
     if exit_code_from:
         args.abort_on_container_exit = True
