@@ -129,6 +129,8 @@ PODMAN_CMDS = (
     "volume",
 )
 
+ANSI_CHOICES = ("never", "always", "auto")
+
 t_re = re.compile(r"^(?:(\d+)[m:])?(?:(\d+(?:\.\d+)?)s?)?$")
 STOP_GRACE_PERIOD = "10"
 
@@ -2545,6 +2547,22 @@ def find_compose_files_recursively(
     return None
 
 
+def resolve_ansi(ansi: str | None, compose_ansi: str | None) -> str:
+    if ansi is None:
+        ansi = compose_ansi or "auto"
+        if ansi not in ANSI_CHOICES:
+            log.warning(
+                'invalid COMPOSE_ANSI value "%s", using "never" (valid values: %s)',
+                ansi,
+                ", ".join(ANSI_CHOICES),
+            )
+            ansi = "never"
+    if ansi == "auto":
+        is_terminal = sys.stdout is not None and sys.stdout.isatty()
+        ansi = "always" if is_terminal else "never"
+    return ansi
+
+
 class PodmanCompose:
     class XPodmanSettingKey(Enum):
         DOCKER_COMPOSE_COMPAT = "docker_compose_compat"
@@ -2558,6 +2576,7 @@ class PodmanCompose:
         self.podman: Podman
         self.podman_version: str | None = None
         self.environ: dict[str, str] = {}
+        self.compose_ansi: str | None = None
         self.exit_code = None
         self.commands: dict[str, Any] = {}
         self.global_args = argparse.Namespace()
@@ -2654,6 +2673,7 @@ class PodmanCompose:
         )
         if compose_required:
             self._parse_compose_file()
+            args.ansi = resolve_ansi(args.ansi, self.compose_ansi)
         cmd = self.commands[cmd_name]
         retcode = await cmd(self, args)
         if isinstance(retcode, int):
@@ -2887,6 +2907,7 @@ class PodmanCompose:
             "COMPOSE_FILE": pathsep.join(relative_files),
             "COMPOSE_PATH_SEPARATOR": pathsep,
         })
+        self.compose_ansi = self.environ.get("COMPOSE_ANSI")
 
         if args and 'env' in args and args.env:
             env_vars = norm_as_dict(args.env)
@@ -3318,6 +3339,8 @@ class PodmanCompose:
                 raise PodmanComposeError(f"--wait cannot be combined with {incompatible_options}")
             self.global_args.detach = True
 
+        logging.basicConfig(level=("DEBUG" if self.global_args.verbose else "WARN"))
+
         if self.global_args.no_ansi:
             if self.global_args.ansi not in (None, "auto"):
                 raise PodmanComposeError(
@@ -3325,9 +3348,6 @@ class PodmanCompose:
                 )
             log.warning("option '--no-ansi' is DEPRECATED ! Please use '--ansi' instead.")
             self.global_args.ansi = "never"
-        elif self.global_args.ansi in (None, "auto"):
-            is_terminal = sys.stdout is not None and sys.stdout.isatty()
-            self.global_args.ansi = "always" if is_terminal else "never"
 
         compose_env_files = os.environ.get("COMPOSE_ENV_FILES")
         if not self.global_args.env_file and compose_env_files:
@@ -3338,8 +3358,6 @@ class PodmanCompose:
         if not self.global_args.command or self.global_args.command == "help":
             parser.print_help()
             sys.exit(-1)
-
-        logging.basicConfig(level=("DEBUG" if self.global_args.verbose else "WARN"))
         return self.global_args
 
     @staticmethod
@@ -3416,12 +3434,14 @@ class PodmanCompose:
             )
         parser.add_argument(
             "--ansi",
-            choices=["never", "always", "auto"],
+            choices=ANSI_CHOICES,
             default=None,
             help="Control when to print ANSI control characters, such as log colors:\n"
             "never - never print them\n"
             "always - always print them, even when output is redirected\n"
-            "auto - print them only when output is a terminal (default)",
+            "auto - print them only when output is a terminal (default)\n"
+            "If neither --ansi nor --no-ansi is given, COMPOSE_ANSI from the environment\n"
+            "or .env file is used.",
         )
         parser.add_argument(
             "--no-ansi",

@@ -3,6 +3,7 @@
 
 import os
 import unittest
+from unittest import mock
 
 from parameterized import parameterized
 
@@ -156,13 +157,16 @@ class TestLogs(unittest.TestCase, RunSubprocessMixin):
                 "up",
                 "-d",
             ])
-            out, _ = self.run_subprocess_assert_returncode([
-                podman_compose_path(),
-                *global_args,
-                "-f",
-                compose_path,
-                "logs",
-            ])
+            out, _ = self.run_subprocess_assert_returncode(
+                [
+                    podman_compose_path(),
+                    *global_args,
+                    "-f",
+                    compose_path,
+                    "logs",
+                ],
+                env={"COMPOSE_ANSI": ""},
+            )
             lines = out.split(b'\n')
             lines.sort()
             self.assertEqual(
@@ -174,6 +178,41 @@ class TestLogs(unittest.TestCase, RunSubprocessMixin):
                     b'[test2_1]| test2',
                     b'[test3_1]| test3',
                 ],
+            )
+        finally:
+            self.run_subprocess_assert_returncode([
+                podman_compose_path(),
+                "-f",
+                compose_path,
+                "down",
+            ])
+
+    def test_logs_compose_ansi_from_env_file(self) -> None:
+        compose_path = os.path.join(test_path(), "logs/docker-compose.yml")
+        env_file = os.path.join(test_path(), "logs/ansi_always.env")
+
+        try:
+            self.run_subprocess_assert_returncode([
+                podman_compose_path(),
+                "-f",
+                compose_path,
+                "up",
+                "-d",
+            ])
+            with mock.patch.dict(os.environ):
+                os.environ.pop("COMPOSE_ANSI", None)
+                out, _ = self.run_subprocess_assert_returncode([
+                    podman_compose_path(),
+                    "--env-file",
+                    env_file,
+                    "-f",
+                    compose_path,
+                    "logs",
+                    "test1",
+                ])
+            self.assertEqual(
+                out.split(b'\n'),
+                [b'\x1b[1;32m[test1_1]|\x1b[0m \x1b[37mtest1\x1b[0m', b''],
             )
         finally:
             self.run_subprocess_assert_returncode([
