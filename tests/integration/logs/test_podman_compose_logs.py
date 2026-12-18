@@ -3,6 +3,7 @@
 
 import os
 import unittest
+from unittest import mock
 
 from parameterized import parameterized
 
@@ -120,6 +121,8 @@ class TestLogs(unittest.TestCase, RunSubprocessMixin):
             ])
             command_args = [
                 podman_compose_path(),
+                "--ansi",
+                "always",
                 "-f",
                 compose_path,
                 "logs",
@@ -137,12 +140,124 @@ class TestLogs(unittest.TestCase, RunSubprocessMixin):
                 "down",
             ])
 
+    @parameterized.expand([
+        ("ansi_never", ["--ansi", "never"]),
+        ("no_ansi", ["--no-ansi"]),
+        ("ansi_auto_not_terminal", ["--ansi", "auto"]),
+        ("default_not_terminal", []),
+    ])
+    def test_logs_without_ansi(self, test_name: str, global_args: list[str]) -> None:
+        compose_path = os.path.join(test_path(), "logs/docker-compose.yml")
+
+        try:
+            self.run_subprocess_assert_returncode([
+                podman_compose_path(),
+                "-f",
+                compose_path,
+                "up",
+                "-d",
+            ])
+            out, _ = self.run_subprocess_assert_returncode(
+                [
+                    podman_compose_path(),
+                    *global_args,
+                    "-f",
+                    compose_path,
+                    "logs",
+                ],
+                env={"COMPOSE_ANSI": ""},
+            )
+            lines = out.split(b'\n')
+            lines.sort()
+            self.assertEqual(
+                lines,
+                [
+                    b'',
+                    b'[custom_name]| test4',
+                    b'[test1_1]| test1',
+                    b'[test2_1]| test2',
+                    b'[test3_1]| test3',
+                ],
+            )
+        finally:
+            self.run_subprocess_assert_returncode([
+                podman_compose_path(),
+                "-f",
+                compose_path,
+                "down",
+            ])
+
+    def test_logs_compose_ansi_from_env_file(self) -> None:
+        compose_path = os.path.join(test_path(), "logs/docker-compose.yml")
+        env_file = os.path.join(test_path(), "logs/ansi_always.env")
+
+        try:
+            self.run_subprocess_assert_returncode([
+                podman_compose_path(),
+                "-f",
+                compose_path,
+                "up",
+                "-d",
+            ])
+            with mock.patch.dict(os.environ):
+                os.environ.pop("COMPOSE_ANSI", None)
+                out, _ = self.run_subprocess_assert_returncode([
+                    podman_compose_path(),
+                    "--env-file",
+                    env_file,
+                    "-f",
+                    compose_path,
+                    "logs",
+                    "test1",
+                ])
+            self.assertEqual(
+                out.split(b'\n'),
+                [b'\x1b[1;32m[test1_1]|\x1b[0m \x1b[37mtest1\x1b[0m', b''],
+            )
+        finally:
+            self.run_subprocess_assert_returncode([
+                podman_compose_path(),
+                "-f",
+                compose_path,
+                "down",
+            ])
+
+    def test_up_ansi_never(self) -> None:
+        compose_path = os.path.join(test_path(), "logs/docker-compose.yml")
+
+        try:
+            out, _ = self.run_subprocess_assert_returncode([
+                podman_compose_path(),
+                "--ansi",
+                "never",
+                "-f",
+                compose_path,
+                "up",
+                "test1",
+            ])
+
+            lines = [
+                line
+                for line in out.decode().splitlines()
+                if not (len(line) == 64 and all(c in "0123456789abcdef" for c in line))
+            ]
+            self.assertEqual(lines, ["[test1] | test1"])
+        finally:
+            self.run_subprocess_assert_returncode([
+                podman_compose_path(),
+                "-f",
+                compose_path,
+                "down",
+            ])
+
     def test_up_no_attach_suppresses_selected_service_output(self) -> None:
         compose_path = os.path.join(test_path(), "logs/docker-compose.yml")
 
         try:
             out, _ = self.run_subprocess_assert_returncode([
                 podman_compose_path(),
+                "--ansi",
+                "always",
                 "-f",
                 compose_path,
                 "up",

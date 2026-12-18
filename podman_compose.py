@@ -129,6 +129,8 @@ PODMAN_CMDS = (
     "volume",
 )
 
+ANSI_CHOICES = ("never", "always", "auto")
+
 t_re = re.compile(r"^(?:(\d+)[m:])?(?:(\d+(?:\.\d+)?)s?)?$")
 STOP_GRACE_PERIOD = "10"
 
@@ -2545,6 +2547,22 @@ def find_compose_files_recursively(
     return None
 
 
+def resolve_ansi(ansi: str | None, compose_ansi: str | None) -> str:
+    if ansi is None:
+        ansi = compose_ansi or "auto"
+        if ansi not in ANSI_CHOICES:
+            log.warning(
+                'invalid COMPOSE_ANSI value "%s", using "never" (valid values: %s)',
+                ansi,
+                ", ".join(ANSI_CHOICES),
+            )
+            ansi = "never"
+    if ansi == "auto":
+        is_terminal = sys.stdout is not None and sys.stdout.isatty()
+        ansi = "always" if is_terminal else "never"
+    return ansi
+
+
 class PodmanCompose:
     class XPodmanSettingKey(Enum):
         DOCKER_COMPOSE_COMPAT = "docker_compose_compat"
@@ -2558,6 +2576,7 @@ class PodmanCompose:
         self.podman: Podman
         self.podman_version: str | None = None
         self.environ: dict[str, str] = {}
+        self.compose_ansi: str | None = None
         self.exit_code = None
         self.commands: dict[str, Any] = {}
         self.global_args = argparse.Namespace()
@@ -2654,6 +2673,7 @@ class PodmanCompose:
         )
         if compose_required:
             self._parse_compose_file()
+            args.ansi = resolve_ansi(args.ansi, self.compose_ansi)
         cmd = self.commands[cmd_name]
         retcode = await cmd(self, args)
         if isinstance(retcode, int):
@@ -2887,6 +2907,7 @@ class PodmanCompose:
             "COMPOSE_FILE": pathsep.join(relative_files),
             "COMPOSE_PATH_SEPARATOR": pathsep,
         })
+        self.compose_ansi = self.environ.get("COMPOSE_ANSI")
 
         if args and 'env' in args and args.env:
             env_vars = norm_as_dict(args.env)
@@ -3318,6 +3339,16 @@ class PodmanCompose:
                 raise PodmanComposeError(f"--wait cannot be combined with {incompatible_options}")
             self.global_args.detach = True
 
+        logging.basicConfig(level=("DEBUG" if self.global_args.verbose else "WARN"))
+
+        if self.global_args.no_ansi:
+            if self.global_args.ansi not in (None, "auto"):
+                raise PodmanComposeError(
+                    'cannot specify DEPRECATED "--no-ansi" and "--ansi". Please use only "--ansi"'
+                )
+            log.warning("option '--no-ansi' is DEPRECATED ! Please use '--ansi' instead.")
+            self.global_args.ansi = "never"
+
         compose_env_files = os.environ.get("COMPOSE_ENV_FILES")
         if not self.global_args.env_file and compose_env_files:
             self.global_args.env_file = compose_env_files.split(",")
@@ -3327,8 +3358,6 @@ class PodmanCompose:
         if not self.global_args.command or self.global_args.command == "help":
             parser.print_help()
             sys.exit(-1)
-
-        logging.basicConfig(level=("DEBUG" if self.global_args.verbose else "WARN"))
         return self.global_args
 
     @staticmethod
@@ -3404,8 +3433,19 @@ class PodmanCompose:
                 default=[],
             )
         parser.add_argument(
+            "--ansi",
+            choices=ANSI_CHOICES,
+            default=None,
+            help="Control when to print ANSI control characters, such as log colors:\n"
+            "never - never print them\n"
+            "always - always print them, even when output is redirected\n"
+            "auto - print them only when output is a terminal (default)\n"
+            "If neither --ansi nor --no-ansi is given, COMPOSE_ANSI from the environment\n"
+            "or .env file is used.",
+        )
+        parser.add_argument(
             "--no-ansi",
-            help="Do not print ANSI control characters",
+            help="Do not print ANSI control characters (DEPRECATED, use --ansi never)",
             action="store_true",
         )
         parser.add_argument(
@@ -4158,15 +4198,17 @@ def create_format_logs_task(
     if args.no_log_prefix:
         log_formatter = None
     else:
-        color_idx = index % len(compose.console_colors)
-        if args.no_color:  # monochrome output
-            color = '\x1b[0m'
-        else:
-            color = compose.console_colors[color_idx]
-
         log_prefix = container["log_prefix"]
         space_suffix = " " * (max_service_length - len(log_prefix) + 1)
-        log_formatter = f"{color}[{log_prefix}]{space_suffix}|\x1b[0m"
+        if args.ansi == "never":
+            log_formatter = f"[{log_prefix}]{space_suffix}|"
+        else:
+            color_idx = index % len(compose.console_colors)
+            if args.no_color:  # monochrome output
+                color = '\x1b[0m'
+            else:
+                color = compose.console_colors[color_idx]
+            log_formatter = f"{color}[{log_prefix}]{space_suffix}|\x1b[0m"
 
     target_service = compose.container_names_by_service[service]
     return asyncio.create_task(
@@ -4564,7 +4606,6 @@ async def compose_up(compose: PodmanCompose, args: argparse.Namespace) -> int | 
 
     # TODO: handle already existing
     # TODO: if error creating do not enter loop
-    # TODO: colors if sys.stdout.isatty()
     exit_code_from = args.__dict__.get("exit_code_from")
     if exit_code_from:
         args.abort_on_container_exit = True
@@ -4594,10 +4635,13 @@ async def compose_up(compose: PodmanCompose, args: argparse.Namespace) -> int | 
 
     for i, cnt in enumerate(compose.containers):
         # Add colored service prefix to output
-        color_idx = i % len(compose.console_colors)
-        color = compose.console_colors[color_idx]
         space_suffix = " " * (max_service_length - len(cnt["_service"]) + 1)
-        log_formatter = "{}[{}]{}|\x1b[0m".format(color, cnt["_service"], space_suffix)
+        if args.ansi == "never":
+            log_formatter = "[{}]{}|".format(cnt["_service"], space_suffix)
+        else:
+            color_idx = i % len(compose.console_colors)
+            color = compose.console_colors[color_idx]
+            log_formatter = "{}[{}]{}|\x1b[0m".format(color, cnt["_service"], space_suffix)
         if cnt["_service"] in excluded:
             log.debug("** skipping: %s", cnt["name"])
             continue
@@ -5037,7 +5081,7 @@ async def compose_logs(compose: PodmanCompose, args: argparse.Namespace) -> None
         podman_args.append("-l")
     if args.names:
         podman_args.append("-n")
-    if not args.no_color:
+    if not args.no_color and args.ansi != "never":
         podman_args.append("--color")
     if args.since:
         podman_args.extend(["--since", args.since])
@@ -5148,8 +5192,18 @@ async def compose_config(compose: PodmanCompose, args: argparse.Namespace) -> No
             if not args.quiet:
                 print(service)
         return
-    if not args.quiet:
-        print(yaml.safe_dump(build_compose_config(compose), sort_keys=False))
+    if args.format not in ("yaml", "json"):
+        raise PodmanComposeError(f'unsupported format "{args.format}"')
+    if args.quiet:
+        return
+    config = build_compose_config(compose)
+    if args.format == "json":
+        # escape non-ASCII characters when stdout cannot encode them (e.g. cp1252)
+        encoding = getattr(sys.stdout, "encoding", None) or "ascii"
+        ensure_ascii = codecs.lookup(encoding).name != "utf-8"
+        print(json.dumps(config, indent=2, ensure_ascii=ensure_ascii))
+    else:
+        print(yaml.safe_dump(config, sort_keys=False))
 
 
 @cmd_run(podman_compose, "port", "Prints the public port for a port binding.")
@@ -5789,6 +5843,11 @@ def compose_config_parse(parser: argparse.ArgumentParser) -> None:
     )
     parser.add_argument(
         "--services", help="Print the service names, one per line.", action="store_true"
+    )
+    parser.add_argument(
+        "--format",
+        default="yaml",
+        help="Format the output. Values: [yaml | json]",
     )
     parser.add_argument(
         "-q",

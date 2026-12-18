@@ -1,0 +1,1 @@
+With `--ansi auto` (default), colors are printed only when output is a terminal; use `--ansi always` to keep them in redirected output.
