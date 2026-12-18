@@ -3707,9 +3707,14 @@ async def compose_push(compose: PodmanCompose, args: argparse.Namespace) -> int 
             continue
         if services and cnt["_service"] not in services:
             continue
-        s = await compose.podman.run([], "push", [cnt["image"]])
-        if s is not None and s != 0:
-            status = s
+        images = [cnt["image"]]
+        for tag in cnt["build"].get("tags", []):
+            if tag not in images:
+                images.append(tag)
+        for image in images:
+            s = await compose.podman.run([], "push", [image])
+            if s is not None and s != 0:
+                status = s
     return status
 
 
