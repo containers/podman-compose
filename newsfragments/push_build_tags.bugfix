@@ -1,0 +1,1 @@
+Fix `push` command not pushing the additional tags listed in `build.tags`.
