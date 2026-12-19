@@ -445,6 +445,36 @@ class TestContainerToBuildArgs(unittest.TestCase):
             ],
         )
 
+    def test_build_external_secret(self):
+        c = create_compose_mock()
+        c.declared_secrets = {"my_secret": {"external": True}}
+        cnt = get_minimal_container()
+        cnt["build"]["secrets"] = [{"source": "my_secret"}]
+        args = get_minimal_args()
+        args = container_to_build_args(c, cnt, args, lambda path: True)
+        self.assertEqual(
+            args,
+            [
+                "-f",
+                "Containerfile",
+                "-t",
+                "new-image",
+                "--secret",
+                "id=my_secret",
+                "--no-cache",
+                ".",
+            ],
+        )
+
+    def test_build_external_secret_with_different_target_raises(self):
+        c = create_compose_mock()
+        c.declared_secrets = {"my_secret": {"external": True}}
+        cnt = get_minimal_container()
+        cnt["build"]["secrets"] = [{"source": "my_secret", "target": "custom_id"}]
+        args = get_minimal_args()
+        with self.assertRaises(ValueError):
+            container_to_build_args(c, cnt, args, lambda path: True)
+
     def test_pass_no_ipc_to_build(self) -> None:
         """Do not pass --ipc to podman build"""
         c = create_compose_mock()

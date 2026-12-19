@@ -1021,6 +1021,16 @@ def get_secret_args(
     # podman-create commands, albeit we can only support a 1:1 mapping
     # at the moment
     if declared_secret.get("external", False) or declared_secret.get("name"):
+        if podman_is_building:
+            # "podman build" only accepts the id= form; the id is also the
+            # name of the secret in the podman secret store, so a different
+            # target cannot be expressed here.
+            if secret_target and secret_target != secret_name:
+                raise ValueError(
+                    f'ERROR: Build secret "{secret_name}" with target '
+                    f'"{secret_target}" is not supported for external secrets'
+                )
+            return ["--secret", f"id={secret_name}"]
         secret_opts += f",uid={secret_uid}" if secret_uid else ""
         secret_opts += f",gid={secret_gid}" if secret_gid else ""
         secret_opts += f",mode={secret_mode}" if secret_mode else ""
