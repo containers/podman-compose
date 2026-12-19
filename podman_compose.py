@@ -5143,7 +5143,7 @@ def build_compose_config(compose: PodmanCompose) -> dict[str, Any]:
 
 @cmd_run(podman_compose, "config", "displays the compose file")
 async def compose_config(compose: PodmanCompose, args: argparse.Namespace) -> None:
-    if args.services:
+    if args.list_services:
         for service in compose.services:
             if not args.quiet:
                 print(service)
@@ -5788,7 +5788,10 @@ def compose_config_parse(parser: argparse.ArgumentParser) -> None:
         "--no-normalize", help="Don't normalize compose model.", action="store_true"
     )
     parser.add_argument(
-        "--services", help="Print the service names, one per line.", action="store_true"
+        "--services",
+        help="Print the service names, one per line.",
+        action="store_true",
+        dest="list_services",
     )
     parser.add_argument(
         "-q",
