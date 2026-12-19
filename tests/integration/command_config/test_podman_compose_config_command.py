@@ -16,6 +16,19 @@ def compose_yaml_path(scenario: str) -> str:
 
 
 class TestConfigCommand(unittest.TestCase, RunSubprocessMixin):
+    def test_config_services(self) -> None:
+        config_cmd = [
+            podman_compose_path(),
+            "-f",
+            compose_yaml_path(""),
+            "config",
+            "--services",
+        ]
+
+        out, _ = self.run_subprocess_assert_returncode(config_cmd)
+
+        self.assertEqual(out.decode("utf-8"), "test\n")
+
     def test_config_quiet(self) -> None:
         """
         Tests podman-compose config command with the --quiet flag.
