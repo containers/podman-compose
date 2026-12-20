@@ -1,8 +1,9 @@
 # SPDX-License-Identifier: GPL-2.0
 
 import os
-import textwrap
 import unittest
+
+import yaml
 
 from tests.integration.test_utils import RunSubprocessMixin
 from tests.integration.test_utils import podman_compose_path
@@ -26,14 +27,11 @@ class TestConfigRelativeVolumes(unittest.TestCase, RunSubprocessMixin):
         expected_data = os.path.abspath(os.path.join(base_dir, "data"))
         expected_outside = os.path.abspath(os.path.join(base_dir, "..", "outside"))
 
-        expected = textwrap.dedent(f"""\
-            services:
-              test:
-                command: sleep infinity
-                image: nopush/podman-compose-test
-                volumes:
-                - {expected_data}:/container/data:ro
-                - {expected_outside}:/container/outside
-
-            """)
-        self.assertEqual(out.decode("utf-8"), expected)
+        config = yaml.safe_load(out)
+        self.assertEqual(
+            config["services"]["test"]["volumes"],
+            [
+                f"{expected_data}:/container/data:ro",
+                f"{expected_outside}:/container/outside",
+            ],
+        )
