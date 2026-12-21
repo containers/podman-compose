@@ -200,6 +200,8 @@ def parse_short_mount(mount_str: str, basedir: str) -> dict[str, Any]:
             mount_opt_dict["read_only"] = True
         elif opt == "rw":
             mount_opt_dict["read_only"] = False
+        elif opt == "nocopy" and mount_type == "volume":
+            mount_opt_dict.setdefault("volume", {})["nocopy"] = True
         elif opt in ("consistent", "delegated", "cached"):
             mount_opt_dict["consistency"] = opt
         elif propagation_re.match(opt):
@@ -835,6 +837,10 @@ def mount_desc_to_volume_args(mount_desc: dict[str, Any], srv_name: str) -> str:
         selinux = bind_opts.get("selinux")
         if selinux is not None:
             opts.append(selinux)
+    if mount_type == "volume":
+        vol_opts = mount_desc.get("volume") or {}
+        if try_parse_bool(vol_opts.get("nocopy")):
+            opts.append("nocopy")
 
     args = f"{source}:{target}"
     if opts:
@@ -858,12 +864,21 @@ async def get_mount_args(
     volume = get_mnt_dict(compose, cnt, volume)
     srv_name = cnt["_service"]
     mount_type = volume["type"]
+    volume_opts = volume.get("volume") or {} if mount_type == "volume" else {}
+    nocopy = bool(try_parse_bool(volume_opts.get("nocopy")))
+    if nocopy and volume_opts.get("subpath") is not None:
+        raise ValueError(
+            f"Cannot use both 'nocopy' and 'subpath' options for volume mount on {srv_name}"
+        )
     # By default, mount using -v is actually preferred over --mount.
     # In some case, options can only be set using --mount.
     # --mount is forced for type set in mount_over_volume_needed var.
     #
     mount_over_volume_needed = {"image", "glob", "volume"}
     await assert_volume(compose, volume)
+    if nocopy:
+        args = mount_desc_to_volume_args(volume, srv_name)
+        return ["-v", args]
     if compose.prefer_volume_over_mount and mount_type not in mount_over_volume_needed:
         if mount_type == "tmpfs":
             # TODO: --tmpfs /tmp:rw,size=787448k,mode=1777

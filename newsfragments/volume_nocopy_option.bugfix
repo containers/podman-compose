@@ -1,0 +1,1 @@
+Pass the ``nocopy`` volume option to Podman using ``-v`` for both long-syntax ``volume.nocopy`` and short-syntax ``:nocopy`` volume mounts.
