@@ -9,22 +9,22 @@ from tests.integration.test_utils import test_path
 
 
 def bad_compose_yaml_path() -> str:
-    base_path = os.path.join(test_path(), "parse-error")
+    base_path = os.path.join(test_path(), "parse_error")
     return os.path.join(base_path, "docker-compose-error.yml")
 
 
 def good_compose_yaml_path() -> str:
-    base_path = os.path.join(test_path(), "parse-error")
+    base_path = os.path.join(test_path(), "parse_error")
     return os.path.join(base_path, "docker-compose.yml")
 
 
 def service_not_mapping_yaml_path() -> str:
-    base_path = os.path.join(test_path(), "parse-error")
+    base_path = os.path.join(test_path(), "parse_error")
     return os.path.join(base_path, "docker-compose-service-not-mapping.yml")
 
 
 def extends_not_mapping_yaml_path() -> str:
-    base_path = os.path.join(test_path(), "parse-error")
+    base_path = os.path.join(test_path(), "parse_error")
     return os.path.join(base_path, "docker-compose-extends-not-mapping.yml")
 
 
