@@ -4796,17 +4796,37 @@ async def compose_rm(compose: PodmanCompose, args: argparse.Namespace) -> None:
 
 @cmd_run(podman_compose, "ps", "show status of containers")
 async def compose_ps(compose: PodmanCompose, args: argparse.Namespace) -> None:
-    ps_args = ["-a", "--filter", f"label=io.podman.compose.project={compose.project_name}"]
+    compose.assert_services(args.services)
+
+    service_label = '{{index .Labels "com.docker.compose.service"}}'
+    filters = ["--filter", f"label=io.podman.compose.project={compose.project_name}"]
+    if args.services:
+        out = await compose.podman.output(
+            [], "ps", ["-a", "--no-trunc", "--format", f"{{{{.ID}}}} {service_label}", *filters]
+        )
+        ids = [
+            cnt_id
+            for cnt_id, service in (line.split() for line in out.decode().splitlines())
+            if service in args.services
+        ]
+        # without any id filter podman would list every container of the project
+        for cnt_id in ids or ["-"]:
+            filters.extend(["--filter", f"id={cnt_id}"])
+
+    if args.services_only and not args.quiet:
+        out = await compose.podman.output([], "ps", ["--format", service_label, *filters])
+        names = sorted({line for line in out.decode().splitlines() if line})
+        if names:
+            print("\n".join(names))
+        return
+
+    ps_args = ["-a", *filters]
     if args.quiet is True:
         ps_args.extend(["--format", "{{.ID}}"])
     elif args.format:
         ps_args.extend(["--format", args.format])
 
-    await compose.podman.run(
-        [],
-        "ps",
-        ps_args,
-    )
+    await compose.podman.run([], "ps", ps_args)
 
 
 @cmd_run(
@@ -5705,6 +5725,13 @@ def compose_push_parse(parser: argparse.ArgumentParser) -> None:
 @cmd_parse(podman_compose, "ps")
 def compose_ps_parse(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("-q", "--quiet", help="Only display container IDs", action="store_true")
+    parser.add_argument(
+        "--services",
+        dest="services_only",
+        help="Display services with running containers (-q takes precedence)",
+        action="store_true",
+    )
+    parser.add_argument("services", metavar="services", nargs="*", help="service names")
 
 
 class PullPolicyAction(argparse.Action):
