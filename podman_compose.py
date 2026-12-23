@@ -1077,6 +1077,9 @@ def container_to_gpu_res_args(cnt: dict[str, Any], podman_args: list[str]) -> No
             gpu_on = True
             continue
 
+        # compose-go also accepts a count written as a string.
+        if isinstance(count, str):
+            count = "all" if count.lower() == "all" else int(count)
         # compose-go writes "all" as -1.
         if count not in ("all", -1):
             for device_id in range(count):
