@@ -26,7 +26,7 @@ class TestContainerToArgsSecrets(unittest.IsolatedAsyncioTestCase):
             {
                 "source": "my_secret",
                 "target": "ENV_SECRET",
-                "type": "env",
+                "x-podman.type": "env",
             },
         ]
 
@@ -57,7 +57,7 @@ class TestContainerToArgsSecrets(unittest.IsolatedAsyncioTestCase):
             {
                 "source": "my_secret",
                 "target": "ENV_SECRET",
-                "type": "env",
+                "x-podman.type": "env",
             }
         ]
 
@@ -86,7 +86,7 @@ class TestContainerToArgsSecrets(unittest.IsolatedAsyncioTestCase):
             {
                 "source": "my_secret",
                 "target": "ENV_SECRET",
-                "type": "env",
+                "x-podman.type": "env",
             }
         ]
 
@@ -225,7 +225,7 @@ class TestContainerToArgsSecrets(unittest.IsolatedAsyncioTestCase):
             {
                 "source": "my_secret_name",
                 "target": "/tmp/custom_path",
-                "type": "mount",
+                "x-podman.type": "mount",
             }
         ]
 
@@ -252,7 +252,11 @@ class TestContainerToArgsSecrets(unittest.IsolatedAsyncioTestCase):
         cnt = get_minimal_container()
         cnt["_service"] = "test-service"
         cnt["secrets"] = [
-            {"source": "my_secret_name", "target": "does_not_equal_secret_name", "type": "env"}
+            {
+                "source": "my_secret_name",
+                "target": "does_not_equal_secret_name",
+                "x-podman.type": "env",
+            }
         ]
 
         args = await container_to_args(c, cnt)
@@ -277,7 +281,9 @@ class TestContainerToArgsSecrets(unittest.IsolatedAsyncioTestCase):
         }
         cnt = get_minimal_container()
         cnt["_service"] = "test-service"
-        cnt["secrets"] = [{"source": "my_secret_name", "target": "my_secret_name", "type": "mount"}]
+        cnt["secrets"] = [
+            {"source": "my_secret_name", "target": "my_secret_name", "x-podman.type": "mount"}
+        ]
 
         args = await container_to_args(c, cnt)
         self.assertEqual(
@@ -466,7 +472,7 @@ class TestContainerToArgsSecrets(unittest.IsolatedAsyncioTestCase):
         )
 
     async def test_external_secret_with_mount_type_and_target(self) -> None:
-        """External secret with explicit type=mount and a target path."""
+        """External secret with explicit x-podman.type=mount and a target path."""
         c = create_compose_mock()
         c.declared_secrets = {"my_secret": {"external": True}}
         cnt = get_minimal_container()
@@ -475,7 +481,7 @@ class TestContainerToArgsSecrets(unittest.IsolatedAsyncioTestCase):
             {
                 "source": "my_secret",
                 "target": "/etc/secrets/my_secret",
-                "type": "mount",
+                "x-podman.type": "mount",
                 "uid": "1000",
                 "gid": "1000",
                 "mode": "400",

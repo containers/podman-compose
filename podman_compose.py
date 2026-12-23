@@ -27,10 +27,12 @@ import string
 import subprocess
 import sys
 import tempfile
+import typing
 import urllib.parse
 from asyncio import Task
 from dataclasses import dataclass
 from enum import Enum
+from typing import TYPE_CHECKING
 from typing import Any
 from typing import Callable
 from typing import ClassVar
@@ -44,6 +46,14 @@ from urllib.parse import quote
 # fnmatch.fnmatchcase(env, "*_HOST")
 import yaml
 from dotenv import dotenv_values
+
+if TYPE_CHECKING:
+    if sys.version_info >= (3, 13):
+        from typing import TypeIs
+
+        IsListRet = TypeIs[list]
+    else:
+        IsListRet = bool
 
 # Python loads the appropriate path module based on the OS, but we need to be able
 # to check if a path is absolute according to BOTH major OS's rules.
@@ -59,7 +69,7 @@ script = os.path.realpath(sys.argv[0])
 # helper functions
 
 
-def is_list(list_object: Any) -> bool:
+def is_list(list_object: object) -> IsListRet:
     return (
         not isinstance(list_object, str)
         and not isinstance(list_object, dict)
@@ -953,7 +963,7 @@ def get_secret_args(
         secret_uid = secret.get("uid")
         secret_gid = secret.get("gid")
         secret_mode = secret.get("mode")
-        secret_type = secret.get("type")
+        secret_type = secret.get("x-podman.type")
 
     source_env = declared_secret.get("environment")
     if source_env:
@@ -2161,6 +2171,52 @@ def validate_service_definitions(services: Any) -> None:
             raise PodmanComposeError(f"services.{name} must be a mapping")
 
 
+# https://github.com/compose-spec/compose-go/blob/24017bbea108de82082eaf7957341bc2c2c776cc/schema/compose-spec.json#L1851-L1880
+SERVICE_SECRET_KEYS = frozenset({"source", "target", "uid", "gid", "mode"})
+DECLARED_SECRET_KEYS = frozenset({
+    "name",
+    "environment",
+    "file",
+    "external",
+    "labels",
+    "driver",
+    "driver_opts",
+    "template_driver",
+})
+
+
+def validate_secret_keys(where: str, secret: object, allowed_keys: frozenset[str]) -> None:
+    if isinstance(secret, OverrideTag):
+        secret = secret.value
+    if not isinstance(secret, dict):
+        return
+    for key in secret:
+        if key in allowed_keys or str(key).startswith("x-"):
+            continue
+        hint = ""
+        if key == "type" and allowed_keys is SERVICE_SECRET_KEYS:
+            hint = ", use `x-podman.type` instead"
+        raise PodmanComposeError(f"{where}: unsupported key `{key}`{hint}")
+
+
+def validate_service_secrets(where: str, secrets: object) -> None:
+    if isinstance(secrets, OverrideTag):
+        secrets = secrets.value
+    if isinstance(secrets, dict):
+        raise PodmanComposeError(f"ERROR: {where} must be a list, not a dict")
+    if is_list(secrets):
+        for secret in typing.cast("list", secrets):
+            validate_secret_keys(where, secret, SERVICE_SECRET_KEYS)
+
+
+def validate_declared_secrets(secrets: object) -> None:
+    if isinstance(secrets, OverrideTag):
+        secrets = secrets.value
+    if isinstance(secrets, dict):
+        for name, secret in secrets.items():
+            validate_secret_keys(f"secrets.{name}", secret, DECLARED_SECRET_KEYS)
+
+
 def normalize_service(service: dict[str, Any], sub_dir: str = "") -> dict[str, Any]:
     if isinstance(service, ResetTag):
         return service
@@ -2193,6 +2249,14 @@ def normalize_service(service: dict[str, Any], sub_dir: str = "") -> dict[str, A
     if "build" in service and "args" in service["build"]:
         if isinstance(build["args"], dict):
             build["args"] = norm_as_list(build["args"])
+    if "secrets" in service:
+        validate_service_secrets("secrets", service["secrets"])
+        if isinstance(service["secrets"], str):
+            service["secrets"] = [service["secrets"]]
+    if "build" in service and "secrets" in service["build"]:
+        validate_service_secrets("build.secrets", service["build"]["secrets"])
+        if isinstance(service["build"]["secrets"], str):
+            service["build"]["secrets"] = [service["build"]["secrets"]]  # type: ignore[argument]
     for key in ("env_file", "security_opt", "volumes"):
         if key not in service:
             continue
@@ -2261,18 +2325,6 @@ def normalize_service(service: dict[str, Any], sub_dir: str = "") -> dict[str, A
                     ef["path"] = os.path.join(sub_dir, path)
             new_env_file.append(ef)
         service["env_file"] = new_env_file
-    if "secrets" in service:
-        secrets = service["secrets"]
-        if isinstance(secrets, dict):
-            raise PodmanComposeError("ERROR: secrets must be a list, not a dict")
-        if isinstance(secrets, str):
-            service["secrets"] = [secrets]
-    if "build" in service and "secrets" in service["build"]:
-        build_secrets = service["build"]["secrets"]
-        if isinstance(build_secrets, dict):
-            raise PodmanComposeError("ERROR: build.secrets must be a list, not a dict")
-        if isinstance(build_secrets, str):
-            service["build"]["secrets"] = [build_secrets]
     return service
 
 
@@ -2285,6 +2337,7 @@ def normalize(compose: dict[str, Any], sub_dir: str = "") -> dict[str, Any]:
     included file lives in a different directory than the project root, per
     Compose Spec resolution of paths in ``include:``d files).
     """
+    validate_declared_secrets(compose.get("secrets"))
     services = compose.get("services", {}) or {}
     if isinstance(services, (OverrideTag, ResetTag)):
         # Note this is the *section* level, distinct from a tag on an
