@@ -22,3 +22,16 @@ class TestLoadYamlOrDie(unittest.TestCase):
             "expected the node content, but found ':'\n"
             '  in "<file>", line 3, column 13',
         )
+
+    def test_empty_file_returns_empty_dict(self) -> None:
+        self.assertEqual(load_yaml_or_die("docker-compose.yml", io.StringIO("")), {})
+
+    def test_comments_only_file_returns_empty_dict(self) -> None:
+        stream = io.StringIO("# SPDX-License-Identifier: Apache-2.0\n# nothing here\n")
+
+        self.assertEqual(load_yaml_or_die("docker-compose.yml", stream), {})
+
+    def test_non_mapping_content_is_returned_unchanged(self) -> None:
+        self.assertEqual(
+            load_yaml_or_die("docker-compose.yml", io.StringIO("- a\n- b\n")), ["a", "b"]
+        )
