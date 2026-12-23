@@ -43,6 +43,30 @@ secrets:
     x-podman.relabel: Z
 ```
 
+The following extensions are implemented for `secrets`:
+
+`x-podman.type` - Exposes an external secret to the container
+- `mount` (default): mounts as a file
+- `env` sets it to an environmental variable matching `target` without affecting `file` or `environment` secrets pre-existing
+
+To set `DB_PASSWORD`, one would do
+```yml
+services:
+  my-service:
+    image: example/podman
+    secrets:
+      - source: db-password
+        target: DB_PASSWORD
+        x-podman.type: env
+
+secrets:
+  db-password:
+    external: true
+```
+
+For more information, refer to the [documentation](https://docs.podman.io/en/latest/markdown/podman-run.1.html#secret-secret-opt-opt).
+
+
 For explanations of these extensions, please refer to the [podman-run --volume documentation](https://docs.podman.io/en/latest/markdown/podman-run.1.html#volume-v-source-volume-host-dir-container-dir-options)).
 
 ## Network management

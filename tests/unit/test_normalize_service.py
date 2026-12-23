@@ -1,4 +1,6 @@
 # SPDX-License-Identifier: GPL-2.0
+import os
+import tempfile
 import unittest
 from typing import Any
 from typing import Union
@@ -10,6 +12,7 @@ from podman_compose import PodmanComposeError
 from podman_compose import ResetTag
 from podman_compose import normalize
 from podman_compose import normalize_service
+from podman_compose import resolve_extends
 from podman_compose import validate_service_definitions
 
 
@@ -153,6 +156,54 @@ class TestNormalizeService(unittest.TestCase):
             })
         self.assertEqual("ERROR: build.secrets must be a list, not a dict", str(context.exception))
 
+    @parameterized.expand([
+        (
+            "service_type_has_hint",
+            {"secrets": [{"source": "s", "target": "VAR", "type": "env"}]},
+            "secrets: unsupported key `type`, use `x-podman.type` instead",
+        ),
+        (
+            "build_type_has_hint",
+            {"build": {"context": ".", "secrets": [{"source": "s", "type": "env"}]}},
+            "build.secrets: unsupported key `type`, use `x-podman.type` instead",
+        ),
+        (
+            "service_unknown_key",
+            {"secrets": ["ok", {"source": "s", "bogus": 1}]},
+            "secrets: unsupported key `bogus`",
+        ),
+        (
+            "service_non_string_key",
+            {"secrets": [{"source": "s", 1: "x"}]},
+            "secrets: unsupported key `1`",
+        ),
+        (
+            "override_tag",
+            {"secrets": OverrideTag([{"source": "s", "bogus": 1}])},
+            "secrets: unsupported key `bogus`",
+        ),
+        (
+            "not_hidden_by_depends_on_reset",
+            {"depends_on": ResetTag(), "secrets": [{"source": "s", "bogus": 1}]},
+            "secrets: unsupported key `bogus`",
+        ),
+    ])
+    def test_secrets_unsupported_key_raises(
+        self, test_name: str, input_service: dict[str, Any], expected_message: str
+    ) -> None:
+        with self.assertRaises(PodmanComposeError) as context:
+            normalize_service(input_service)
+        self.assertEqual(expected_message, str(context.exception))
+
+    @parameterized.expand([
+        ("extensions", [{"source": "s", "x-podman.type": "env", "x-other": 1}]),
+        ("all_standard", [{"source": "s", "target": "t", "uid": "1", "gid": "1", "mode": 0o400}]),
+        ("reset_tag", ResetTag()),
+        ("none", None),
+    ])
+    def test_secrets_supported_forms(self, test_name: str, secrets: Any) -> None:
+        self.assertEqual(normalize_service({"secrets": secrets}), {"secrets": secrets})
+
     def test_volumes_none_raises(self) -> None:
         with self.assertRaises(PodmanComposeError) as context:
             normalize_service({"volumes": None})
@@ -242,3 +293,47 @@ class TestValidateServiceDefinitions(unittest.TestCase):
         with self.assertRaises(PodmanComposeError) as context:
             normalize({"services": "just-a-string"})
         self.assertEqual("services must be a mapping", str(context.exception))
+
+
+class TestNormalizeDeclaredSecrets(unittest.TestCase):
+    @parameterized.expand([
+        ("plain", {"my_secret": {"file": "./f", "bogus": 1}}, "bogus"),
+        ("override_section", OverrideTag({"my_secret": {"file": "./f", "bogus": 1}}), "bogus"),
+        ("override_secret", {"my_secret": OverrideTag({"file": "./f", "bogus": 1})}, "bogus"),
+        ("type_has_no_hint", {"my_secret": {"external": True, "type": "env"}}, "type"),
+    ])
+    def test_unsupported_key_raises(self, test_name: str, secrets: Any, key: str) -> None:
+        with self.assertRaises(PodmanComposeError) as context:
+            normalize({"services": {}, "secrets": secrets})
+        self.assertEqual(f"secrets.my_secret: unsupported key `{key}`", str(context.exception))
+
+    def test_checked_when_services_are_tagged(self) -> None:
+        with self.assertRaises(PodmanComposeError):
+            normalize({"services": ResetTag(), "secrets": {"my_secret": {"bogus": 1}}})
+
+    @parameterized.expand([
+        ("none_section", None),
+        ("reset_section", ResetTag()),
+        ("none_secret", {"my_secret": None}),
+        ("reset_secret", {"my_secret": ResetTag()}),
+        ("extension", {"my_secret": {"file": "./f", "x-podman.relabel": "Z"}}),
+        ("external", {"my_secret": {"external": True, "name": "my_secret"}}),
+    ])
+    def test_supported_forms(self, test_name: str, secrets: Any) -> None:
+        compose = {"services": {}, "secrets": secrets}
+        self.assertEqual(normalize(compose), {"services": {}, "secrets": secrets})
+
+
+class TestExtendsSecrets(unittest.TestCase):
+    def test_unsupported_key_in_extended_file_raises(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            path = os.path.join(tmp_dir, "common.yaml")
+            with open(path, "w", encoding="utf-8") as f:
+                f.write("services: {base: {secrets: [{source: s, type: env}]}}")
+            services = {"web": {"extends": {"service": "base", "file": path}}}
+            with self.assertRaises(PodmanComposeError) as context:
+                resolve_extends(services, ["web"], {})
+        self.assertEqual(
+            "secrets: unsupported key `type`, use `x-podman.type` instead",
+            str(context.exception),
+        )

@@ -109,12 +109,15 @@ Here is an example:
 ```python
 @cmd_parse(podman_compose, 'build')
 def compose_build_parse(parser):
-    parser.add_argument("--pull",
-        help="attempt to pull a newer version of the image", action='store_true')
-    parser.add_argument("--pull-always",
+    parser.add_argument(
+        "--pull", help="attempt to pull a newer version of the image", action='store_true'
+    )
+    parser.add_argument(
+        "--pull-always",
         help="Attempt to pull a newer version of the image, "
-             "raise an error even if the image is present locally.",
-        action='store_true')
+        "raise an error even if the image is present locally.",
+        action='store_true',
+    )
 ```
 
 NOTE: `@cmd_parse` should be after `@cmd_run`.

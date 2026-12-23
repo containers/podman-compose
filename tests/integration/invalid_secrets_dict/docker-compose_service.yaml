@@ -4,5 +4,5 @@ services:
     secrets:
       test-secret:
         source: test-secret
-        type: env
+        x-podman.type: env
         target: MY_VAR
