@@ -1,0 +1,1 @@
+Empty or comments-only compose files are now accepted when combined with other compose files, matching `docker compose`; if every file is empty, podman-compose fails with "empty compose file".

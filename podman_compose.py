@@ -2444,11 +2444,13 @@ def rec_merge(target: dict[str, Any], *sources: dict[str, Any]) -> dict[str, Any
 
 def load_yaml_or_die(file_path: str, stream: Any) -> dict[str, Any]:
     try:
-        return yaml.safe_load(stream)
+        content = yaml.safe_load(stream)
     except yaml.YAMLError as e:
         log.fatal("Compose file contains an error:\n%s", e)
         log.info("Compose file %s contains an error:", file_path, exc_info=e)
         sys.exit(1)
+    # A file with no content (empty or comments only) is valid and defines nothing.
+    return {} if content is None else content
 
 
 def resolve_extends(
@@ -3022,6 +3024,9 @@ class PodmanCompose:
                 # Solution is to remove 'include' key from compose obj. This doesn't break
                 # having `include` present and correctly processed in included files
                 del compose["include"]
+        if not compose:
+            log.fatal("empty compose file")
+            sys.exit(1)
         merged_services = compose.get("services")
         if merged_services is not None:
             validate_service_definitions(merged_services)
