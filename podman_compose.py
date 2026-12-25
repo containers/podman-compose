@@ -12,6 +12,7 @@ import argparse
 import asyncio.exceptions
 import asyncio.subprocess
 import codecs
+import contextlib
 import getpass
 import glob
 import hashlib
@@ -4036,6 +4037,16 @@ async def _validate_completed_successfully(
             raise RuntimeError(error_msg)
 
 
+async def is_container_unhealthy(compose: PodmanCompose, container_name: str) -> bool:
+    try:
+        status = await compose.podman.output(
+            [], "inspect", ["--format={{.State.Health.Status}}", container_name]
+        )
+    except subprocess.CalledProcessError:
+        return False
+    return status.decode().strip() == "unhealthy"
+
+
 async def check_dep_conditions(compose: PodmanCompose, deps: set) -> None:
     """Enforce that all specified conditions in deps are met"""
     if not deps:
@@ -4082,9 +4093,18 @@ async def check_dep_conditions(compose: PodmanCompose, deps: set) -> None:
                                 ServiceDependencyCondition.UNHEALTHY,
                             ):
                                 await _wait_until_not_created(compose, [d_cnt])
-                            await compose.podman.output(
-                                [], "wait", [f"--condition={condition.value}", d_cnt]
-                            )
+                            wait_args = [f"--condition={condition.value}"]
+                            if condition == ServiceDependencyCondition.HEALTHY:
+                                # without this an unhealthy dependency is waited on forever
+                                wait_args.append("--condition=unhealthy")
+                            await compose.podman.output([], "wait", [*wait_args, d_cnt])
+                            if (
+                                condition == ServiceDependencyCondition.HEALTHY
+                                and await is_container_unhealthy(compose, d_cnt)
+                            ):
+                                raise PodmanComposeError(
+                                    f"dependency failed to start: container {d_cnt} is unhealthy"
+                                )
                         log.debug(
                             "dependency for condition %s has been fulfilled on container %s",
                             condition.value,
@@ -4300,8 +4320,13 @@ async def prepare_images(
     return 0
 
 
+def is_healthcheck_disabled(cnt: dict) -> bool:
+    healthcheck = cnt["healthcheck"] or {}
+    return bool(healthcheck.get("disable")) or healthcheck.get("test") in ("NONE", ["NONE"])
+
+
 async def wait_for_container_running_healthy(
-    compose: PodmanCompose, args: argparse.Namespace
+    compose: PodmanCompose, args: argparse.Namespace, services: set[str]
 ) -> None:
     if compose.podman_version is not None and strverscmp_lt(compose.podman_version, "4.6.0"):
         log.warning("Ignore --wait due to podman %s doesn't support it!", compose.podman_version)
@@ -4312,8 +4337,19 @@ async def wait_for_container_running_healthy(
     # distinguish between containers that have a healthcheck and those that don't
     cnt_with_healthcheck = []
     cnt_without_healthcheck = []
+    # one-off services that others depend on with service_completed_successfully
+    # are expected to have exited
+    oneoff_services = {
+        dep.name
+        for cnt in compose.containers
+        for dep in cnt.get("_deps", ())
+        if dep.condition == ServiceDependencyCondition.SERVICE_COMPLETED_SUCCESSFULLY
+    }
     for cnt in compose.containers:
-        if "healthcheck" in cnt:
+        service = cnt.get("_service")
+        if service not in services or service in oneoff_services:
+            continue
+        if "healthcheck" in cnt and not is_healthcheck_disabled(cnt):
             cnt_with_healthcheck.append(cnt["name"])
         else:
             cnt_without_healthcheck.append(cnt["name"])
@@ -4337,15 +4373,29 @@ async def wait_for_container_running_healthy(
                 "wait",
                 [
                     "--condition=healthy",
+                    "--condition=unhealthy",
                     "--ignore",
                     *cnt_with_healthcheck,
                 ],
             )
+            for name in cnt_with_healthcheck:
+                if await is_container_unhealthy(compose, name):
+                    raise PodmanComposeError(f"container {name} is unhealthy")
 
-    # if --wait-timeout is not set None is used, which means no timeout
-    # https://docs.python.org/3/library/asyncio-task.html#asyncio.wait_for
-    # the CancelledError is handled in the compose.podman.run() method
-    await wait_with_timeout(run_podman_wait(), timeout=args.wait_timeout)
+    # if --wait-timeout is not set None is used, which means no timeout.
+    # asyncio.wait_for() cannot be used here: compose.podman.run() handles the
+    # CancelledError and returns normally, so the timeout would go unnoticed.
+    task = asyncio.create_task(run_podman_wait())
+    # 0 means no timeout, as in docker compose
+    done, _ = await asyncio.wait([task], timeout=args.wait_timeout or None)
+    if not done:
+        task.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await task
+        raise PodmanComposeError(
+            f"timed out after {args.wait_timeout}s waiting for containers to be running|healthy"
+        )
+    task.result()
 
 
 @cmd_run(podman_compose, "up", "Create and start the entire stack or some of its services")
@@ -4546,7 +4596,9 @@ async def compose_up(compose: PodmanCompose, args: argparse.Namespace) -> int | 
             await run_container(compose, name, deps, ([], "start", [name]))
 
         if args.wait:
-            await wait_for_container_running_healthy(compose, args)
+            await wait_for_container_running_healthy(
+                compose, args, set(compose.services) - excluded
+            )
 
         # return first error code from create calls, if any
         return next((code for code in create_error_codes if code is not None and code != 0), 0)
@@ -5010,7 +5062,7 @@ async def compose_start(compose: PodmanCompose, args: argparse.Namespace) -> Non
     await transfer_service_status(compose, args, "start")
 
     if args.wait:
-        await wait_for_container_running_healthy(compose, args)
+        await wait_for_container_running_healthy(compose, args, set(args.services))
 
 
 @cmd_run(podman_compose, "stop", "stop specific services")

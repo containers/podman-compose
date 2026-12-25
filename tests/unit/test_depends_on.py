@@ -5,6 +5,7 @@ from unittest import mock
 
 from parameterized import parameterized
 
+from podman_compose import PodmanComposeError
 from podman_compose import ServiceDependency
 from podman_compose import check_dep_conditions
 from podman_compose import flat_deps
@@ -207,7 +208,8 @@ class TestCheckDepConditions(unittest.IsolatedAsyncioTestCase):
             calls,
             [
                 ([], "inspect", ["--format={{.State.Status}}", "cnt_a"]),
-                ([], "wait", ["--condition=healthy", "cnt_a"]),
+                ([], "wait", ["--condition=healthy", "--condition=unhealthy", "cnt_a"]),
+                ([], "inspect", ["--format={{.State.Health.Status}}", "cnt_a"]),
             ],
         )
 
@@ -231,9 +233,25 @@ class TestCheckDepConditions(unittest.IsolatedAsyncioTestCase):
             calls,
             [
                 ([], "inspect", ["--format={{.State.Status}}", "cnt_a"]),
-                ([], "wait", ["--condition=healthy", "cnt_a"]),
+                ([], "wait", ["--condition=healthy", "--condition=unhealthy", "cnt_a"]),
+                ([], "inspect", ["--format={{.State.Health.Status}}", "cnt_a"]),
             ],
         )
+
+    async def test_unhealthy_dependency_fails(self) -> None:
+        """An unhealthy dependency is an error instead of being waited on forever"""
+        compose = mock.Mock()
+        compose.podman.output = mock.AsyncMock(side_effect=[b"running", b"-1", b"unhealthy\n"])
+        compose.podman_version = "4.6.0"
+        compose.container_names_by_service = {
+            "srva": ["cnt_a"],
+        }
+        deps = {
+            ServiceDependency("srva", "service_healthy"),
+        }
+
+        with self.assertRaisesRegex(PodmanComposeError, "cnt_a is unhealthy"):
+            await check_dep_conditions(compose, deps)
 
     async def test_healthy_waits_for_dependency_to_leave_created_state(self) -> None:
         """podman wait --condition=healthy returns right away for a container that was created
@@ -245,6 +263,7 @@ class TestCheckDepConditions(unittest.IsolatedAsyncioTestCase):
             b"created",  # inspect poll: still not started
             b"running",  # inspect poll: dependency started
             b"",  # podman wait
+            b"healthy",  # inspect health after the wait
         ]
         compose.podman_version = None
         compose.container_names_by_service = {
@@ -264,7 +283,8 @@ class TestCheckDepConditions(unittest.IsolatedAsyncioTestCase):
                 inspect_call,
                 inspect_call,
                 inspect_call,
-                ([], "wait", ["--condition=healthy", "cnt_a"]),
+                ([], "wait", ["--condition=healthy", "--condition=unhealthy", "cnt_a"]),
+                ([], "inspect", ["--format={{.State.Health.Status}}", "cnt_a"]),
             ],
         )
 
