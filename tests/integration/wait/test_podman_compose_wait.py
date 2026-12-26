@@ -165,6 +165,7 @@ class TestComposeWait(unittest.TestCase, RunSubprocessMixin):
                             "--wait-timeout",
                             "5",
                         ],
+                        expected_returncode=1,
                         timeout=EXECUTION_TIMEOUT,
                     )
 

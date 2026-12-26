@@ -1,0 +1,1 @@
+Fixed `up --wait` exiting with 0 after `--wait-timeout` expired, and waiting forever on a container or `service_healthy` dependency that became unhealthy.
