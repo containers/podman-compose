@@ -3847,11 +3847,23 @@ def container_to_build_args(
             build_arg,
         ))
     for cache_img in build_desc.get("cache_from", []):
-        build_args.extend(["--cache-from", cache_img])
+        build_args.extend(["--cache-from", strip_image_tag_and_digest(cache_img)])
     for cache_img in build_desc.get("cache_to", []):
         build_args.extend(["--cache-to", cache_img])
     build_args.append(ctx)
     return build_args
+
+
+def strip_image_tag_and_digest(ref: str) -> str:
+    """Podman's `--cache-from` takes a repository and rejects a tag or digest."""
+    # `type=...` entries are cache specs, not image names
+    if "=" in ref:
+        return ref
+    ref = ref.split("@", 1)[0]
+    name, sep, tail = ref.rpartition(":")
+    if sep and "/" not in tail:
+        return name
+    return ref
 
 
 async def build_one(compose: PodmanCompose, args: argparse.Namespace, cnt: dict) -> int | None:

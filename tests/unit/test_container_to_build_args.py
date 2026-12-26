@@ -155,6 +155,48 @@ class TestContainerToBuildArgs(unittest.TestCase):
             ],
         )
 
+    def test_cache_from_tag_and_digest_are_stripped(self):
+        c = create_compose_mock()
+
+        cnt = get_minimal_container()
+        cnt['build']['cache_from'] = [
+            'registry/image1:1.0',
+            'localhost:5000/image2',
+            'localhost:5000/image3:latest',
+            'registry/image4@sha256:' + '0' * 64,
+            'registry/image5:1.0@sha256:' + '0' * 64,
+            'image6',
+            'type=registry,ref=registry/image7:cache',
+        ]
+        args = get_minimal_args()
+
+        args = container_to_build_args(c, cnt, args, lambda path: True)
+        self.assertEqual(
+            args,
+            [
+                '-f',
+                'Containerfile',
+                '-t',
+                'new-image',
+                '--no-cache',
+                '--cache-from',
+                'registry/image1',
+                '--cache-from',
+                'localhost:5000/image2',
+                '--cache-from',
+                'localhost:5000/image3',
+                '--cache-from',
+                'registry/image4',
+                '--cache-from',
+                'registry/image5',
+                '--cache-from',
+                'image6',
+                '--cache-from',
+                'type=registry,ref=registry/image7:cache',
+                '.',
+            ],
+        )
+
     def test_dockerfile_inline(self):
         c = create_compose_mock()
 

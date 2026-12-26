@@ -1,0 +1,8 @@
+services:
+  test_cache_from:
+    build:
+      context: ./context
+      cache_from:
+        - localhost/build-cache-from-source:1.0
+        - localhost/build-cache-from-source@sha256:0000000000000000000000000000000000000000000000000000000000000000
+    image: build-cache-from-test
