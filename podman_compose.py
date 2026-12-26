@@ -4354,6 +4354,8 @@ async def wait_for_container_running_healthy(
         else:
             cnt_without_healthcheck.append(cnt["name"])
 
+    timed_out = False
+
     async def run_podman_wait() -> None:
         # wait for running state of containers without a healthcheck
         if cnt_without_healthcheck:
@@ -4367,7 +4369,7 @@ async def wait_for_container_running_healthy(
                 ],
             )
         # wait for healthy state of containers with a healthcheck
-        if cnt_with_healthcheck:
+        if cnt_with_healthcheck and not timed_out:
             await compose.podman.run(
                 [],
                 "wait",
@@ -4389,6 +4391,8 @@ async def wait_for_container_running_healthy(
     # 0 means no timeout, as in docker compose
     done, _ = await asyncio.wait([task], timeout=args.wait_timeout or None)
     if not done:
+        # compose.podman.run() swallows the cancellation, so do not start the next wait
+        timed_out = True
         task.cancel()
         with contextlib.suppress(asyncio.CancelledError):
             await task

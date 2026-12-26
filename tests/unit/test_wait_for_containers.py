@@ -1,9 +1,12 @@
 # SPDX-License-Identifier: GPL-2.0
 
 import argparse
+import asyncio
+import contextlib
 import unittest
 from unittest import mock
 
+from podman_compose import PodmanComposeError
 from podman_compose import wait_for_container_running_healthy
 
 
@@ -31,3 +34,28 @@ class TestWaitForContainers(unittest.IsolatedAsyncioTestCase):
                 ["--condition=healthy", "--condition=unhealthy", "--ignore", "checked"],
             ],
         )
+
+    async def test_timeout_does_not_start_the_next_wait(self) -> None:
+        """compose.podman.run() handles the cancellation and returns normally"""
+
+        async def run(*_args: object) -> int:
+            with contextlib.suppress(asyncio.CancelledError):
+                await asyncio.sleep(60)
+            return -15
+
+        compose = mock.Mock()
+        compose.podman_version = "4.9.3"
+        compose.podman.run = mock.AsyncMock(side_effect=run)
+        compose.containers = [
+            {"name": "plain", "_service": "a"},
+            {"name": "checked", "_service": "b", "healthcheck": {"test": "false"}},
+        ]
+
+        with self.assertRaisesRegex(PodmanComposeError, "timed out"):
+            await asyncio.wait_for(
+                wait_for_container_running_healthy(
+                    compose, argparse.Namespace(wait_timeout=0.01), {"a", "b"}
+                ),
+                timeout=5,
+            )
+        self.assertEqual(compose.podman.run.call_count, 1)
