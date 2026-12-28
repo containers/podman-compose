@@ -22,6 +22,7 @@ import os
 import random
 import re
 import shlex
+import shutil
 import signal
 import string
 import subprocess
@@ -2545,6 +2546,13 @@ def find_compose_files_recursively(
     return None
 
 
+def default_podman_path() -> str:
+    if shutil.which("podman"):
+        return "podman"
+    # Return the full path so the executable check in run() accepts it.
+    return shutil.which("podman-remote") or "podman"
+
+
 class PodmanCompose:
     class XPodmanSettingKey(Enum):
         DOCKER_COMPOSE_COMPAT = "docker_compose_compat"
@@ -3386,7 +3394,7 @@ class PodmanCompose:
             "--podman-path",
             help="Specify an alternate path to podman (default: use location in $PATH variable)",
             type=str,
-            default="podman",
+            default=default_podman_path(),
         )
         parser.add_argument(
             "--podman-args",
