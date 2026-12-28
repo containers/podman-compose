@@ -3846,10 +3846,16 @@ def container_to_build_args(
             "--build-arg",
             build_arg,
         ))
-    for cache_img in build_desc.get("cache_from", []):
-        build_args.extend(["--cache-from", cache_img])
-    for cache_img in build_desc.get("cache_to", []):
-        build_args.extend(["--cache-to", cache_img])
+    for key, flag in (("cache_from", "--cache-from"), ("cache_to", "--cache-to")):
+        for cache_img in build_desc.get(key, []):
+            if str(cache_img).startswith("type="):
+                log.warning(
+                    "%s: ignoring cache entry '%s': podman only accepts image repositories",
+                    key,
+                    cache_img,
+                )
+                continue
+            build_args.extend([flag, cache_img])
     build_args.append(ctx)
     return build_args
 

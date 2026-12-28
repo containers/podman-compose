@@ -1,0 +1,1 @@
+Entries such as `type=gha` in `cache_from` and `cache_to` are now skipped with a warning instead of making `podman build` fail.
