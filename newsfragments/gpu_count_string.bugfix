@@ -1,0 +1,1 @@
+A GPU `count` written as a numeric string, for example from `${GPU_COUNT:-1}`, no longer raises `TypeError`.

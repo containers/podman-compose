@@ -1,0 +1,1 @@
+A GPU reservation with a negative `count`, such as `-1`, now gets all GPUs, like `count: all`. `count: 0` adds no GPU and no longer disables SELinux labeling.

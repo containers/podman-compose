@@ -1077,13 +1077,17 @@ def container_to_gpu_res_args(cnt: dict[str, Any], podman_args: list[str]) -> No
             gpu_on = True
             continue
 
-        if count != "all":
+        # compose-go also accepts a count written as a string.
+        if isinstance(count, str):
+            count = "all" if count.lower() == "all" else int(count)
+        # Docker treats any negative count as all GPUs.
+        if count != "all" and count >= 0:
             for device_id in range(count):
                 podman_args.extend((
                     "--device",
                     f"nvidia.com/gpu={device_id}",
                 ))
-            gpu_on = True
+                gpu_on = True
             continue
 
         podman_args.extend((
