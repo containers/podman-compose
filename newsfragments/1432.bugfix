@@ -1,0 +1,2 @@
+Fixed `podman-remote` not being detected when `podman` is not in `PATH`; podman-compose now falls back to `podman-remote` automatically.
+
