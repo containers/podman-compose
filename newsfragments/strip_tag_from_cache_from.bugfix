@@ -1,0 +1,1 @@
+Tags and digests in `cache_from` images are now stripped, since `podman build --cache-from` rejects them.
