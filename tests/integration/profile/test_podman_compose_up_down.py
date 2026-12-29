@@ -59,6 +59,10 @@ class TestUpDown(unittest.TestCase, RunSubprocessMixin):
                 ["--profile", "profile-1", "--profile", "profile-2", "up", "-d"],
                 {"default-service": True, "service-1": True, "service-2": True},
             ),
+            (
+                ["--profile", "*", "up", "-d"],
+                {"default-service": True, "service-1": True, "service-2": True},
+            ),
         ],
     )
     def test_up(self, profiles: List[str], expected_services: dict) -> None:
@@ -106,6 +110,11 @@ class TestUpDown(unittest.TestCase, RunSubprocessMixin):
             (
                 [],
                 "profile-1, profile-2",
+                {"default-service": True, "service-1": True, "service-2": True},
+            ),
+            (
+                [],
+                "*",
                 {"default-service": True, "service-1": True, "service-2": True},
             ),
             (

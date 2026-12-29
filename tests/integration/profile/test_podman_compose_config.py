@@ -10,6 +10,7 @@ Tests the podman-compose config command which is used to return defined compose 
 import os
 import unittest
 
+import yaml
 from parameterized import parameterized
 
 from tests.integration.test_utils import RunSubprocessMixin
@@ -80,3 +81,24 @@ class TestComposeConfig(unittest.TestCase, RunSubprocessMixin):
             actual_services[service] = service in actual_output
 
         self.assertEqual(expected_services, actual_services)
+
+    @parameterized.expand([
+        ("cli", ["--profile", "*", "config"], {}),
+        ("env", ["config"], {"COMPOSE_PROFILES": "*"}),
+    ])
+    def test_config_profiles_wildcard(self, _: str, args: list, extra_env: dict) -> None:
+        """
+        Tests that `*` enables all profiles, both via `--profile` and `COMPOSE_PROFILES`.
+        """
+        config_cmd = ["coverage", "run", podman_compose_path(), "-f", profile_compose_file()]
+        config_cmd.extend(args)
+
+        env = os.environ.copy()
+        env.update(extra_env)
+        out = self.run_subprocess_assert_returncode(config_cmd, env=env)[0]
+
+        config = yaml.safe_load(out)
+        self.assertEqual(
+            set(config["services"]),
+            {"default-service", "service-1", "service-2"},
+        )
