@@ -1,0 +1,8 @@
+services:
+  test:
+    image: nopush/podman-compose-test
+    command: sleep infinity
+    environment:
+      FROM_DOTENV: ${FROM_DOTENV:-unset}
+    volumes:
+      - ./data:/container/data
