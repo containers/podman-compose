@@ -2789,9 +2789,21 @@ class PodmanCompose:
     def _parse_compose_file(self) -> None:
         args = self.global_args
         # cmd = args.command
-        project_dir = os.environ.get("COMPOSE_PROJECT_DIR")
-        if project_dir and os.path.isdir(project_dir):
-            os.chdir(project_dir)
+        project_directory = getattr(args, "project_directory", None)
+        invocation_dir = os.getcwd()
+        if project_directory:
+            if not os.path.isdir(project_directory):
+                log.fatal("project directory not found: %s", project_directory)
+                sys.exit(1)
+            # -f and --env-file paths are relative to the current directory, not to the
+            # project directory
+            args.file = [f if f == '-' else os.path.abspath(f) for f in args.file]
+            args.env_file = [os.path.abspath(f) for f in args.env_file]
+            os.chdir(project_directory)
+        else:
+            project_dir = os.environ.get("COMPOSE_PROJECT_DIR")
+            if project_dir and os.path.isdir(project_dir):
+                os.chdir(project_dir)
         pathsep = os.environ.get("COMPOSE_PATH_SEPARATOR", os.pathsep)
 
         # Load env files early to honor COMPOSE_FILE from .env
@@ -2814,6 +2826,9 @@ class PodmanCompose:
                 default_str = early_dotenv.get("COMPOSE_FILE")
             if default_str:
                 default_ls = default_str.split(pathsep)
+                if project_directory:
+                    # like -f, COMPOSE_FILE entries are relative to the current directory
+                    default_ls = [os.path.join(invocation_dir, f) for f in default_ls]
                 args.file = list(filter(os.path.exists, default_ls))
             else:
                 # Recursive search up the directory tree
@@ -2823,10 +2838,12 @@ class PodmanCompose:
                 if result:
                     found_files, base_dir = result
                     args.file = found_files
-                    # Change to the directory where compose files were found
                     log.info("Found compose files in: %s", base_dir)
-                    log.info("Changing working directory to: %s", base_dir)
-                    os.chdir(base_dir)
+                    # An explicit --project-directory stays the base even when the compose
+                    # files are found in one of its parents
+                    if not project_directory:
+                        log.info("Changing working directory to: %s", base_dir)
+                        os.chdir(base_dir)
                 else:
                     # Fallback to original behavior if no files found
                     default_ls = COMPOSE_DEFAULT_LS
@@ -2852,7 +2869,9 @@ class PodmanCompose:
         # no_cleanup = args.no_cleanup
         # dry_run = args.dry_run
         # host_env = None
-        dirname: str = os.path.realpath(os.path.dirname(filename))
+        dirname: str = os.path.realpath(
+            os.getcwd() if project_directory else os.path.dirname(filename)
+        )
         dir_basename = os.path.basename(dirname)
         self.dirname = dirname
 
@@ -3379,6 +3398,14 @@ class PodmanCompose:
             "-p",
             "--project-name",
             help="Specify an alternate project name (default: directory name)",
+            type=str,
+            default=None,
+        )
+        parser.add_argument(
+            "--project-directory",
+            help="Specify an alternate working directory "
+            "(default: the path of the first compose file)",
+            metavar="path",
             type=str,
             default=None,
         )
