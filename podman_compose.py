@@ -2312,7 +2312,9 @@ def normalize_service_final(service: dict[str, Any], project_dir: str) -> dict[s
         for v in service["volumes"]:
             if isinstance(v, str):  # short form volume source:target:options
                 mount_a = v.split(":")
-                if mount_a and dir_re.match(mount_a[0]):
+                # without a "/..." target the first field is an anonymous volume's
+                # container path, which must not be rewritten as a host path
+                if len(mount_a) > 1 and mount_a[1].startswith("/") and dir_re.match(mount_a[0]):
                     mount_a[0] = os.path.abspath(
                         os.path.join(project_dir, os.path.expanduser(mount_a[0]))
                     )
