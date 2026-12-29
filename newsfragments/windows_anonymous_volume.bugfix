@@ -1,0 +1,1 @@
+Fixed `unknown mount option` error on Windows for anonymous volumes such as `/app/node_modules`.
