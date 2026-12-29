@@ -1,0 +1,9 @@
+services:
+  test_cache_type:
+    build:
+      context: ./context
+      cache_from:
+        - type=gha
+      cache_to:
+        - type=gha
+    image: build-cache-type-test

@@ -155,6 +155,57 @@ class TestContainerToBuildArgs(unittest.TestCase):
             ],
         )
 
+    def test_cache_type_entries_are_skipped_with_warning(self):
+        c = create_compose_mock()
+
+        cnt = get_minimal_container()
+        cnt['build']['cache_from'] = ['type=gha', 'registry/image1', 'type=local,src=path']
+        cnt['build']['cache_to'] = ['type=gha', 'registry/image2']
+        args = get_minimal_args()
+
+        with self.assertLogs("podman_compose", level="WARNING") as logs:
+            args = container_to_build_args(c, cnt, args, lambda path: True)
+
+        self.assertEqual(
+            args,
+            [
+                '-f',
+                'Containerfile',
+                '-t',
+                'new-image',
+                '--no-cache',
+                '--cache-from',
+                'registry/image1',
+                '--cache-to',
+                'registry/image2',
+                '.',
+            ],
+        )
+        self.assertEqual(
+            logs.output,
+            [
+                "WARNING:podman_compose:cache_from: ignoring cache entry 'type=gha': "
+                "podman only accepts image repositories",
+                "WARNING:podman_compose:cache_from: ignoring cache entry 'type=local,src=path': "
+                "podman only accepts image repositories",
+                "WARNING:podman_compose:cache_to: ignoring cache entry 'type=gha': "
+                "podman only accepts image repositories",
+            ],
+        )
+
+    def test_cache_non_string_entries_are_passed_through(self):
+        c = create_compose_mock()
+
+        cnt = get_minimal_container()
+        cnt['build']['cache_from'] = [123]
+        args = get_minimal_args()
+
+        args = container_to_build_args(c, cnt, args, lambda path: True)
+        self.assertEqual(
+            args,
+            ['-f', 'Containerfile', '-t', 'new-image', '--no-cache', '--cache-from', 123, '.'],
+        )
+
     def test_dockerfile_inline(self):
         c = create_compose_mock()
 
