@@ -3210,7 +3210,8 @@ class PodmanCompose:
         or services.
 
         :param defined_services: The service dictionary
-        :param requested_profiles: The profiles requested using the --profile arg.
+        :param requested_profiles: The profiles requested using the --profile arg. "*" enables all
+            profiles.
         :param target: Name of service or services targeted by the current command
         """
         if requested_profiles is None:
@@ -3219,11 +3220,17 @@ class PodmanCompose:
         for service in target:
             requested_profiles.update(defined_services.get(service, {}).get("profiles", []))
 
+        enable_all = "*" in requested_profiles
+
         services = {}
 
         for name, config in defined_services.items():
             service_profiles = set(config.get("profiles", []))
-            if not service_profiles or requested_profiles.intersection(service_profiles):
+            if (
+                enable_all
+                or not service_profiles
+                or requested_profiles.intersection(service_profiles)
+            ):
                 services[name] = config
         return services
 
@@ -3370,7 +3377,7 @@ class PodmanCompose:
         )
         parser.add_argument(
             "--profile",
-            help="Specify a profile to enable",
+            help="Specify a profile to enable ('*' enables all profiles)",
             metavar="profile",
             action="append",
             default=[],
