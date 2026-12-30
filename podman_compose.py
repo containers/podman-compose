@@ -4348,6 +4348,36 @@ async def wait_for_container_running_healthy(
     await wait_with_timeout(run_podman_wait(), timeout=args.wait_timeout)
 
 
+def print_container_status(name: str, status: str) -> None:
+    # progress lines go to stderr, to keep stdout clean
+    print(f" Container {name} {status}", file=sys.stderr)
+
+
+async def print_started_status(
+    compose: PodmanCompose, names: list[str], already_running: set[str]
+) -> None:
+    if not names:
+        return
+    assert compose.project_name is not None
+    current = await compose.podman.existing_containers(compose.project_name)
+    for name in names:
+        if name in already_running:
+            print_container_status(name, "Running")
+            continue
+        container = current.get(name)
+        # "Started" only means start succeeded; a container that already
+        # exited is not an error here (that is what --wait reports).
+        # "stopped" and "initialized" are what podman reports between restarts of a
+        # crashing container that has a restart policy.
+        failed = container is None or container.state not in (
+            "running",
+            "exited",
+            "stopped",
+            "initialized",
+        )
+        print_container_status(name, "Error" if failed else "Started")
+
+
 @cmd_run(podman_compose, "up", "Create and start the entire stack or some of its services")
 async def compose_up(compose: PodmanCompose, args: argparse.Namespace) -> int | None:  # pylint: disable=too-many-return-statements
     excluded = get_excluded(compose, args)
@@ -4467,6 +4497,7 @@ async def compose_up(compose: PodmanCompose, args: argparse.Namespace) -> int | 
     log.info("creating missing containers: ...")
 
     create_error_codes: list[int | None] = []
+    failed_create: set[str] = set()
     for cnt in compose.containers:
         if cnt["_service"] in excluded or (
             cnt["name"] in existing_containers and cnt["_service"] not in recreate_services
@@ -4478,6 +4509,10 @@ async def compose_up(compose: PodmanCompose, args: argparse.Namespace) -> int | 
         podman_args = await container_to_args(compose, cnt, detached=False, no_deps=args.no_deps)
         exit_code = await compose.podman.run([], "create", podman_args)
         create_error_codes.append(exit_code)
+        if exit_code is not None:
+            print_container_status(cnt["name"], "Created" if exit_code == 0 else "Error")
+            if exit_code != 0:
+                failed_create.add(cnt["name"])
 
     if args.dry_run:
         return None
@@ -4491,7 +4526,7 @@ async def compose_up(compose: PodmanCompose, args: argparse.Namespace) -> int | 
         start_names: list[str] = []
         conditional: list[tuple[str, set[ServiceDependency]]] = []
         for cnt in compose.containers:
-            if cnt["_service"] in excluded:
+            if cnt["_service"] in excluded or cnt["name"] in failed_create:
                 log.debug("** skipping start: %s", cnt["name"])
                 continue
             deps = deps_from_container(args, cnt)
@@ -4502,6 +4537,12 @@ async def compose_up(compose: PodmanCompose, args: argparse.Namespace) -> int | 
                 conditional.append((cnt["name"], deps))
             else:
                 start_names.append(cnt["name"])
+
+        already_running = {
+            name
+            for name, c in existing_containers.items()
+            if c.state == "running" and c.service_name not in recreate_services
+        }
 
         if start_names:
             # Start all containers in a single podman call so podman can
@@ -4539,11 +4580,14 @@ async def compose_up(compose: PodmanCompose, args: argparse.Namespace) -> int | 
                 log.debug("Retrying %d containers stuck in Created state", len(created))
                 await compose.podman.run([], "start", created)
 
+            await print_started_status(compose, start_names, already_running)
+
         # Containers with non-RUNNING dependencies (oneshot or health-checked)
         # must validate those conditions before starting; podman cannot resolve
         # them through --requires, so they are started individually.
         for name, deps in conditional:
             await run_container(compose, name, deps, ([], "start", [name]))
+            await print_started_status(compose, [name], already_running)
 
         if args.wait:
             await wait_for_container_running_healthy(compose, args)

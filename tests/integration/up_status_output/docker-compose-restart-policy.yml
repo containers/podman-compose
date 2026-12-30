@@ -1,0 +1,5 @@
+services:
+  crashing:
+    image: nopush/podman-compose-test
+    restart: on-failure
+    command: ["sh", "-c", "exit 1"]
