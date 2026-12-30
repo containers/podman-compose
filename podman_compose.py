@@ -2168,6 +2168,9 @@ def normalize_service(service: dict[str, Any], sub_dir: str = "") -> dict[str, A
     if isinstance(service, OverrideTag):
         service = service.value  # type: ignore[assignment]
 
+    if service.get("pull_policy") == "if_not_present":
+        service["pull_policy"] = "missing"
+
     if "build" in service:
         build = service["build"]
         if isinstance(build, str):

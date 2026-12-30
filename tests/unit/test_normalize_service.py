@@ -16,6 +16,8 @@ from podman_compose import validate_service_definitions
 class TestNormalizeService(unittest.TestCase):
     @parameterized.expand([
         ({"test": "test"}, {"test": "test"}),
+        ({"pull_policy": "if_not_present"}, {"pull_policy": "missing"}),
+        ({"pull_policy": "always"}, {"pull_policy": "always"}),
         ({"build": "."}, {"build": {"context": "."}}),
         ({"build": "./dir-1"}, {"build": {"context": "./dir-1"}}),
         ({"build": {"context": "./dir-1"}}, {"build": {"context": "./dir-1"}}),
