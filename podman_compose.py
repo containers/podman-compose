@@ -5141,8 +5141,31 @@ def build_compose_config(compose: PodmanCompose) -> dict[str, Any]:
     return result
 
 
+def get_config_images(compose: PodmanCompose) -> list[str]:
+    """Return the resolved image names for the selected services.
+
+    Build-only services use the generated image name assigned while parsing,
+    services sharing an image (including replicas) are listed once, and
+    rootfs services without an image are skipped.
+    """
+    images: list[str] = []
+    for cnt in compose.containers:
+        x_podman = cnt.get("x-podman")
+        if cnt.get("x-podman.rootfs") or (isinstance(x_podman, dict) and x_podman.get("rootfs")):
+            continue
+        image = cnt.get("image")
+        if image and image not in images:
+            images.append(image)
+    return images
+
+
 @cmd_run(podman_compose, "config", "displays the compose file")
 async def compose_config(compose: PodmanCompose, args: argparse.Namespace) -> None:
+    if getattr(args, "images", False):
+        if not args.quiet:
+            for image in get_config_images(compose):
+                print(image)
+        return
     if args.services:
         for service in compose.services:
             if not args.quiet:
@@ -5789,6 +5812,9 @@ def compose_config_parse(parser: argparse.ArgumentParser) -> None:
     )
     parser.add_argument(
         "--services", help="Print the service names, one per line.", action="store_true"
+    )
+    parser.add_argument(
+        "--images", help="Print the image names, one per line.", action="store_true"
     )
     parser.add_argument(
         "-q",
