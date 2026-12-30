@@ -8,7 +8,7 @@ from unittest import mock
 
 import yaml
 
-from podman_compose import build_compose_config
+from podman_compose import build_compose_config, get_config_images
 
 
 class TestBuildComposeConfig(unittest.TestCase):
@@ -33,6 +33,18 @@ class TestBuildComposeConfig(unittest.TestCase):
 
     def dump_yaml(self, compose: mock.Mock) -> str:
         return yaml.safe_dump(build_compose_config(compose), sort_keys=False)
+
+    def test_get_config_images_deduplicates_and_skips_rootfs(self) -> None:
+        compose = mock.Mock()
+        compose.containers = [
+            {"image": "nginx:1.27"},
+            {"image": "nginx:1.27"},
+            {"image": "test_project_app"},
+            {"x-podman.rootfs": "/srv/rootfs"},
+            {"image": "ignored", "x-podman": {"rootfs": "/srv/other"}},
+            {},
+        ]
+        self.assertEqual(get_config_images(compose), ["nginx:1.27", "test_project_app"])
 
     def test_default_network_injected_when_service_has_no_networks(self) -> None:
         compose = self._create_compose_mock(
