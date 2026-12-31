@@ -4348,6 +4348,28 @@ async def wait_for_container_running_healthy(
     await wait_with_timeout(run_podman_wait(), timeout=args.wait_timeout)
 
 
+def _run_pre_run_hooks(compose: PodmanCompose, cnt: dict) -> None:
+    """Execute hooks.pre_run commands on the host before creating a container.
+
+    Only fires when the container does NOT already exist, i.e. during the
+    first ``podman-compose up``.  Subsequent restarts skip the hooks.
+    """
+    service = compose.services.get(cnt["_service"], {})
+    hooks = service.get("hooks", {})
+    pre_run = list(hooks.get("pre_run", []))
+
+    if not pre_run:
+        return
+
+    log.info("Running pre_run hooks for %s", cnt["_service"])
+    for cmd in pre_run:
+        log.info("  -> %s", cmd)
+        try:
+            subprocess.run(cmd, shell=True, check=False)
+        except Exception as exc:  # pylint: disable=broad-exception-caught
+            log.warning("pre_run hook failed for %s: %s", cnt["_service"], exc)
+
+
 @cmd_run(podman_compose, "up", "Create and start the entire stack or some of its services")
 async def compose_up(compose: PodmanCompose, args: argparse.Namespace) -> int | None:  # pylint: disable=too-many-return-statements
     excluded = get_excluded(compose, args)
@@ -4476,6 +4498,7 @@ async def compose_up(compose: PodmanCompose, args: argparse.Namespace) -> int | 
         if getattr(args, "no_hosts", False):
             cnt["x-podman.no_hosts"] = True
         podman_args = await container_to_args(compose, cnt, detached=False, no_deps=args.no_deps)
+        _run_pre_run_hooks(compose, cnt)
         exit_code = await compose.podman.run([], "create", podman_args)
         create_error_codes.append(exit_code)
 
