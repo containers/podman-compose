@@ -1,0 +1,6 @@
+services:
+  ok:
+    image: nopush/podman-compose-test
+    command: ["dumb-init", "/bin/busybox", "httpd", "-f", "-p", "8080"]
+  missing:
+    image: localhost/podman-compose-test/does-not-exist:1

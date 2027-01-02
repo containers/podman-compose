@@ -1,0 +1,13 @@
+services:
+  db:
+    image: nopush/podman-compose-test
+    command: ["dumb-init", "/bin/busybox", "httpd", "-f", "-p", "8080"]
+    healthcheck:
+      test: ["CMD", "true"]
+      interval: 1s
+  app:
+    image: nopush/podman-compose-test
+    command: ["dumb-init", "/bin/busybox", "httpd", "-f", "-p", "8080"]
+    depends_on:
+      db:
+        condition: service_healthy
